@@ -91,7 +91,11 @@ data "github_team" "devs" {
 }
 
 resource "github_team_repository" "devs" {
-  for_each = toset(["markets", ".github"]) # one entry per service repository
+  # One entry per service repository; it must exist on GitHub before the plan.
+  for_each = toset([
+    ".github", "markets", "trading", "market-data", "market-maker", "broker", "observability",
+    "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web", "audit-export",
+  ])
 
   team_id    = data.github_team.devs.id
   repository = each.key
