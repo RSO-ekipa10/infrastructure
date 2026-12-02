@@ -5,9 +5,24 @@
 
 locals {
   # Repository whose deploy job logs in to Azure => GitHub environment of that job.
-  # One line per service repository once it has a deploy job (README.md).
+  # One line per service repository once it has a deploy job (README.md). A listed repository
+  # must exist on GitHub before the plan: its secrets are made visible to it by repository ID.
+  # audit-export is missing on purpose: an Azure Function deployed on its own, no AKS deploy job.
   deploy_repositories = {
-    markets = "production"
+    markets          = "production"
+    trading          = "production"
+    market-data      = "production"
+    market-maker     = "production"
+    broker           = "production"
+    observability    = "production"
+    tenants          = "production"
+    payments         = "production"
+    audit            = "production"
+    payment-provider = "production"
+    identity         = "production"
+    gateway          = "production"
+    database         = "production"
+    web              = "production"
   }
 }
 
