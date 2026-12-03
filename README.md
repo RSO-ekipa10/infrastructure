@@ -18,10 +18,10 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 |---|---|
 | User-assigned managed identity `rso-github-deploy` in `rso-rg`, with one federated credential per deploying repository | `modules/github-oidc`, `envs/prod/azure.tf` |
 | Role "Azure Kubernetes Service Cluster User Role" on `rso-cluster` for that identity | `envs/prod/azure.tf` |
-| Organization variables `AZURE_CLIENT_ID` (visible to the deploying repositories) and `DOCKERHUB_USERNAME` (visible to all repositories) | `envs/prod/github.tf` |
+| Organization variables `AZURE_CLIENT_ID` (visible to the deploying repositories) and `DOCKERHUB_USERNAME` (visible to all repositories; set by hand before the first pushes and adopted with an `import` block) | `envs/prod/github.tf` |
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to the deploying repositories; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
-| Write access ("push") of the team `devs` (both members) to `.github` and `markets` | `envs/prod/github.tf` |
-| Repository `markets`: its settings (adopted with an `import` block) with secret scanning and push protection on, Dependabot security updates, its `production` environment with the deployment branch policy `main` (adopted), and a ruleset on its default branch | `envs/prod/github.tf` |
+| Write access ("push") of the team `devs` (both members) to the 17 repositories: the 14 deploying ones, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
+| The 14 deploying repositories (`local.deploy_repositories`): their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, a `production` environment with the deployment branch policy `main`, and a ruleset on the default branch | `envs/prod/github.tf` |
 
 | Not managed here | Why |
 |---|---|
@@ -34,16 +34,15 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | Two-factor authentication for the organization | The API cannot change it; turned on by hand. |
 | Kubernetes objects | Helm, from each service's pipeline. |
 
-The ruleset on `markets` is active from the first apply. It requires a pull request whose check
-`pipeline / test` passed (reported by the GitHub Actions app; nothing else can report it),
-blocks force pushes and deleting the default branch, and requires a code-owner review. The
-CODEOWNERS file of `markets` names `.github/` and `helm/`, so only pipeline and chart changes
-need that review. A code owner counts only with write access, which the team `devs` gives both
-members.
+The rulesets are active from the first apply. Each requires a pull request whose check
+`pipeline / test` passed (reported by the GitHub Actions app; nothing else can report it) and
+blocks force pushes and deleting the default branch. No review is required: a pull request merges
+as soon as its check is green.
 
-**From the first apply on, every pull request to `main` of `markets` needs a green
-`pipeline / test`.** The first M1 pull request must pass already: a committed lock file,
-passing tests and a chart that lints.
+**From the first apply on, every change to `main` of a deploying repository is a pull request
+with a green `pipeline / test`.** So each repository's first commit is pushed to `main` before
+the apply, and from then on its pipeline must pass: a committed lock file, passing tests and a
+chart that lints.
 
 ## Layout
 
@@ -55,8 +54,8 @@ envs/prod/            root configuration for RSO-ekipa10 (prod is the only envir
   providers.tf        azurerm (Azure CLI login) and github (GITHUB_TOKEN)
   variables.tf        subscription_id, dockerhub_username, github_owner
   azure.tf            the deploy identity, its cluster role, the subscription guard
-  github.tf           organization variables and secrets, team access, markets settings,
-                      environment, ruleset
+  github.tf           organization variables and secrets, team access, the settings,
+                      environments and rulesets of the deploying repositories
   imports.tf          disabled next step: adopt rso-rg and rso-cluster
   outputs.tf          client ID, principal ID, expected OIDC subjects
 envs/test/            the same for the test organization tmp-tmppp: own state key, own identity,
@@ -192,30 +191,36 @@ gh auth refresh -h github.com -r admin:org
 
 In this order:
 
-1. The pipeline side is ready: the shared workflow in `.github` (on `main`) and the caller in
-   `markets` read `secrets.AZURE_TENANT_ID`, `secrets.AZURE_SUBSCRIPTION_ID`,
-   `vars.AZURE_CLIENT_ID`, `vars.DOCKERHUB_USERNAME` and `secrets.DOCKERHUB_TOKEN`.
+1. The pipeline side is ready: the shared workflow in `.github` (on `main`) and the callers read
+   `secrets.AZURE_TENANT_ID`, `secrets.AZURE_SUBSCRIPTION_ID`, `vars.AZURE_CLIENT_ID`,
+   `vars.DOCKERHUB_USERNAME` and `secrets.DOCKERHUB_TOKEN`.
 2. The state storage exists (bootstrap above).
-3. The first commit of `markets` is on `main` (at least `.github/workflows/ci-cd.yml`,
-   `.github/CODEOWNERS`, `.github/dependabot.yml`) before the ruleset exists. After the apply
-   `main` takes changes only through pull requests with a green `pipeline / test`.
-4. Set up the session (above) and plan:
+3. All 17 repositories exist (created by hand), and each of the 14 deploying ones has its first
+   commit on `main` (at least `.github/workflows/ci-cd.yml` and `.github/CODEOWNERS`) before its
+   ruleset exists. After the apply `main` takes changes only through pull requests with a green
+   `pipeline / test`. The federated credentials name each repository by its numeric ID
+   (`modules/github-oidc`), which `data.github_repository.deploy` reads at plan time: plan only
+   after all repositories exist, and never delete and re-create a repository after the apply
+   without planning and applying again.
+4. Set up the session (above, with `TF_VAR_dockerhub_username` set to the value of the
+   hand-made variable `DOCKERHUB_USERNAME`) and plan:
    `terraform -chdir=envs/prod plan -out=plan.tfplan`
-5. The plan must say **`3 to import, 13 to add, 2 to change, 0 to destroy`**:
-   - import: `github_repository.markets`, `github_repository_environment.markets_production`,
-     `github_repository_environment_deployment_policy.markets_production_main`;
-   - add, Azure: the identity, its federated credential for `markets`, its role on the cluster
+5. The plan must say **`15 to import, 108 to add, 14 to change, 0 to destroy`**:
+   - import: `github_repository.service["<repository>"]` (14) and
+     `github_actions_organization_variable.dockerhub_username`, with no change;
+   - add, Azure (16): the identity, its 14 federated credentials, its role on the cluster
      (`module.deploy_identity...`);
-   - add, GitHub: the variables `AZURE_CLIENT_ID` and `DOCKERHUB_USERNAME`, the secrets
-     `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` with their repository access (2 + 2), the
-     team access to `markets` and `.github` (2), Dependabot security updates for `markets`,
-     the ruleset;
-   - change: `github_repository.markets` with exactly `archive_on_destroy` and
+   - add, organization (5): the variable `AZURE_CLIENT_ID`, the secrets `AZURE_TENANT_ID` and
+     `AZURE_SUBSCRIPTION_ID` and their repository access;
+   - add, team access (17);
+   - add, per deploying repository (5 x 14): Dependabot alerts, Dependabot security updates, the
+     environment `production`, its branch policy `main`, the ruleset;
+   - change: each `github_repository.service` with exactly `description`, `archive_on_destroy`,
      `ignore_vulnerability_alerts_during_read` (Terraform-only values) and
-     `security_and_analysis` (secret scanning and push protection turned on), and
-     `github_repository_environment.markets_production` with exactly `prevent_self_review`
-     (Terraform-only; the same value is sent back). Any other `~` line is drift: write GitHub's
-     value into `github.tf` instead of accepting it.
+     `security_and_analysis` (secret scanning and push protection turned on). Any other `~` line
+     is drift: write GitHub's value into `github.tf` instead of accepting it.
+   Team access that was granted by hand before the apply shows as an add; creating it again
+   changes nothing on GitHub.
 6. Review and apply as in the routine below.
 7. Check the result (names and statuses only):
    ```bash
@@ -223,6 +228,7 @@ In this order:
    gh api repos/RSO-ekipa10/markets --jq .security_and_analysis    # secret scanning and push protection "enabled"
    gh api orgs/RSO-ekipa10/actions/secrets --jq '.secrets[].name'
    gh api repos/RSO-ekipa10/markets/rulesets --jq '.[] | [.name, .enforcement] | @tsv'
+   gh api repos/RSO-ekipa10/markets/environments --jq '.environments[].name'   # production
    ```
 8. By hand (not in Terraform):
    - `.github` repository, Settings > Advanced Security: turn on secret scanning, push
@@ -266,7 +272,7 @@ unlock.
 
 ## Adding the next service repository
 
-1. Create the repository by hand (public) with its `production` environment limited to `main`.
+1. Create the repository by hand (`gh repo create RSO-ekipa10/<repo> --public`).
 2. Push its first commit to `main` (at least `.github/workflows/ci-cd.yml` and
    `.github/CODEOWNERS`) before any ruleset exists for it.
 3. Add a line to `local.deploy_repositories` in `envs/prod/azure.tf`:
@@ -276,15 +282,13 @@ unlock.
      wallet  = "production"
    }
    ```
-   The plan adds one federated credential and adds the repository to the visibility of
-   `AZURE_CLIENT_ID` and both `AZURE_*` secrets.
-4. Add its name to `github_team_repository.devs` in `envs/prod/github.tf`, so both members can
-   be its code owners.
-5. Optionally adopt its settings, environment and ruleset like `markets` in `github.tf`
-   (`import` blocks; `gh api repos/RSO-ekipa10/<repo>/environments/production/deployment-branch-policies`
-   lists the policy ID; copy the `#checkov:skip=CKV_GIT_1` line into its repository block). Its
-   ruleset is active from its apply, so its pipeline must pass from then on.
-6. After the apply `gh api repos/RSO-ekipa10/<repo>/codeowners/errors` must show `"errors": []`.
+   The plan imports its settings, adds one federated credential, its Dependabot settings, its
+   `production` environment with the branch policy `main` and its ruleset, and adds the
+   repository to the visibility of `AZURE_CLIENT_ID` and both `AZURE_*` secrets. Its ruleset is
+   active from the apply, so its pipeline must pass from then on.
+4. Add its name to `github_team_repository.devs` in `envs/prod/github.tf`, so both members have
+   write access.
+5. After the apply `gh api repos/RSO-ekipa10/<repo>/codeowners/errors` must show `"errors": []`.
 
 One identity holds at most 20 federated credentials; the module checks it.
 
@@ -303,12 +307,12 @@ container), so it never reads, locks or changes the state or the objects of `env
 | Role on `rso-cluster` | Cluster User | the same |
 | `rso-rg`, `rso-cluster` | read; adoption prepared in `imports.tf` | read only, never imported: one object, one state |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | written | written: the test identity's client ID, the same tenant and subscription |
-| `DOCKERHUB_USERNAME` | written by Terraform | set by hand, like `PUBLIC_HOST`, `ACME_EMAIL` and the secrets (the repository script prints the commands) |
-| Team `devs` | made by hand, read | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to prod's 16 repositories plus `infrastructure` |
-| Repository settings | `markets` adopted | all 14 service repositories adopted with one `for_each` import: wiki off and the description the script sets |
-| Environment `production` and its policy `main` | adopted for `markets` | owned by the repository script, not by Terraform (one owner per object) |
-| Ruleset on the default branch | `markets` | all 14 service repositories; enforcement from `ruleset_enforcement` (default `active`) |
-| Dependabot alerts | GitHub's default | turned on (`github_repository_vulnerability_alerts`), because the security updates need them |
+| `DOCKERHUB_USERNAME` | set by hand first, adopted by Terraform | set by hand, like `PUBLIC_HOST`, `ACME_EMAIL` and the secrets (the repository script prints the commands) |
+| Team `devs` | made by hand, read; write access to the 17 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to the same 17 repositories |
+| Repository settings | all 14 adopted with one `for_each` import: wiki on and the description `Chance: <name>` | all 14 service repositories adopted with one `for_each` import: wiki off and the description the script sets |
+| Environment `production` and its policy `main` | created by Terraform | owned by the repository script, not by Terraform (one owner per object) |
+| Ruleset on the default branch | all 14, always active, no review required | all 14 service repositories; enforcement from `ruleset_enforcement` (default `active`), with a code-owner review |
+| Dependabot alerts | turned on (`github_repository_vulnerability_alerts`) | turned on (`github_repository_vulnerability_alerts`), because the security updates need them |
 
 Shared with `envs/prod` on purpose: the cluster, its namespaces and Helm release names, and the
 Docker Hub namespace. **Only one organization may run deploy jobs at a time**, or each overwrites
@@ -348,9 +352,10 @@ the other's releases and image tags. Both identities are cluster admins in effec
    ```
    Never copy `envs/prod/backend.hcl` here: with prod's key the test plan runs against prod's
    state (it would replace prod's deploy identity and destroy its repository settings). `state
-   list` prints nothing before the first apply and only test addresses later; an address such as
-   `github_repository.markets` or `github_actions_organization_variable.dockerhub_username` means
-   the backend points at prod: stop, fix `backend.hcl` and run `init -reconfigure`.
+   list` prints nothing before the first apply and only test addresses later; an address that only
+   prod has, such as `github_repository_environment.production` or
+   `github_actions_organization_variable.dockerhub_username`, means the backend points at prod:
+   stop, fix `backend.hcl` and run `init -reconfigure`.
 5. Plan: `terraform -chdir=envs/test plan -out=plan.tfplan`. With two members it must say
    **`14 to import, 83 to add, 14 to change, 0 to destroy`**:
    - import: `github_repository.service["<repository>"]`, 14;
@@ -500,5 +505,5 @@ time.
   holds the cluster credential, so only the two members may read it.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
-- Once this repository exists on GitHub: add it to `github_team_repository.devs` and give it a
-  ruleset.
+- A ruleset for this repository and `.github`, which deploy nothing and are not in
+  `local.deploy_repositories`.
