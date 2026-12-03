@@ -63,16 +63,19 @@ resource "github_actions_organization_variable" "dockerhub_username" {
   visibility    = "all"
 }
 
-# A variable that already exists makes the create fail with "409 Already exists". Then uncomment
-# its block so the apply adopts it:
+# DOCKERHUB_USERNAME was set by hand before the first pushes (every push to main builds an image
+# and needs it), so the apply adopts it; the value and visibility above are the ones set by hand.
+import {
+  to = github_actions_organization_variable.dockerhub_username
+  id = "DOCKERHUB_USERNAME"
+}
+
+# AZURE_CLIENT_ID made by hand would make the create fail with "409 Already exists"; then
+# uncomment this block so the apply adopts it:
 #
 # import {
 #   to = github_actions_organization_variable.azure_client_id
 #   id = "AZURE_CLIENT_ID"
-# }
-# import {
-#   to = github_actions_organization_variable.dockerhub_username
-#   id = "DOCKERHUB_USERNAME"
 # }
 #
 # Organization secrets need no import: creating an existing one overwrites it. Once the pipelines
@@ -95,6 +98,7 @@ resource "github_team_repository" "devs" {
   for_each = toset([
     ".github", "markets", "trading", "market-data", "market-maker", "broker", "observability",
     "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web", "audit-export",
+    "infrastructure",
   ])
 
   team_id    = data.github_team.devs.id
@@ -103,25 +107,38 @@ resource "github_team_repository" "devs" {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Repository markets (made by hand on 2026-11-04). Every value is what GitHub reports today,
-# except security_and_analysis, which is turned on here. Allowed "~" lines in the first plan:
+# The deploying repositories. The team creates them by hand (gh repo create --public); Terraform
+# adopts them with one for_each import and never creates or deletes one. Every value below is
+# what GitHub reports for such a repository, except the description and security_and_analysis,
+# which this configuration sets.
+#
+# Allowed "~" lines in the first plan, per repository: description (empty -> "Chance: <name>"),
 # archive_on_destroy and ignore_vulnerability_alerts_during_read (Terraform-only, nothing changes
-# on GitHub) and security_and_analysis (disabled -> enabled). Any other "~" is drift: write
-# GitHub's value here instead of accepting it.
+# on GitHub) and security_and_analysis (secret scanning and push protection, disabled -> enabled).
+# Any other "~" is drift: write GitHub's value here instead of accepting it.
+#
+# The federated credentials name each repository by its numeric ID, which
+# data.github_repository.deploy reads at plan time: plan only after all of them exist, and never
+# delete and re-create one after the apply without planning and applying again.
 
 import {
-  to = github_repository.markets
-  id = "markets"
+  for_each = local.deploy_repositories
+
+  to = github_repository.service[each.key]
+  id = each.key
 }
 
-resource "github_repository" "markets" {
+resource "github_repository" "service" {
   #checkov:skip=CKV_GIT_1: public on purpose (graded code; rulesets and environments need public repositories on GitHub Free)
-  name       = "markets"
-  visibility = "public"
+  for_each = local.deploy_repositories
+
+  name        = each.key
+  description = "Chance: ${each.key}"
+  visibility  = "public"
 
   has_issues      = true
   has_projects    = true
-  has_wiki        = true
+  has_wiki        = true # GitHub's default for gh repo create
   has_discussions = false
 
   allow_merge_commit     = true
@@ -150,7 +167,7 @@ resource "github_repository" "markets" {
   }
 
   # Second net behind prevent_destroy: a destroy archives the repository (undone by hand) instead
-  # of deleting it. To stop managing it, use a removed block with destroy = false.
+  # of deleting it. To stop managing one, use a removed block with destroy = false.
   archive_on_destroy = true
 
   lifecycle {
@@ -158,93 +175,22 @@ resource "github_repository" "markets" {
   }
 }
 
-# Dependabot pull requests for dependencies with a known vulnerability (alerts are on already);
-# they pass the same ruleset as any other pull request.
-resource "github_repository_dependabot_security_updates" "markets" {
-  repository = github_repository.markets.name
+# Dependabot alerts, which the security updates below need. GitHub usually has them on for a
+# public repository; set here so it never depends on that (an idempotent switch).
+resource "github_repository_vulnerability_alerts" "service" {
+  for_each = local.deploy_repositories
+
+  repository = github_repository.service[each.key].name
   enabled    = true
 }
 
-# Environment production of markets (made by hand): main only, no reviewers, so every change on
-# main deploys by itself. Its deployment history is evidence and is never deleted. Allowed "~" in
-# the first plan: prevent_self_review (reported only when reviewers exist; the same value is sent).
+# Dependabot pull requests for dependencies with a known vulnerability; they pass the same
+# ruleset as any other pull request.
+resource "github_repository_dependabot_security_updates" "service" {
+  for_each = local.deploy_repositories
 
-import {
-  to = github_repository_environment.markets_production
-  id = "markets:production"
-}
+  repository = github_repository.service[each.key].name
+  enabled    = true
 
-resource "github_repository_environment" "markets_production" {
-  repository          = github_repository.markets.name
-  environment         = "production"
-  can_admins_bypass   = true
-  prevent_self_review = false
-
-  deployment_branch_policy {
-    protected_branches     = false
-    custom_branch_policies = true
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-import {
-  to = github_repository_environment_deployment_policy.markets_production_main
-  # repository:environment:policy ID, from
-  # gh api repos/RSO-ekipa10/markets/environments/production/deployment-branch-policies
-  id = "markets:production:65465026"
-}
-
-resource "github_repository_environment_deployment_policy" "markets_production_main" {
-  repository     = github_repository.markets.name
-  environment    = github_repository_environment.markets_production.environment
-  branch_pattern = "main"
-}
-
-# Ruleset on the default branch of markets (rulesets are free on public repositories), active
-# from the first apply: main changes only through a pull request whose "pipeline / test",
-# reported by GitHub Actions, passed. So the first commit of markets is pushed before the first
-# apply (README.md, "First apply"). Its CODEOWNERS names .github/ and helm/, so only pipeline and
-# chart changes need a code-owner review. No bypass actors.
-
-resource "github_repository_ruleset" "markets_default_branch" {
-  name        = "protect-default-branch"
-  repository  = github_repository.markets.name
-  target      = "branch"
-  enforcement = "active"
-
-  conditions {
-    ref_name {
-      include = ["~DEFAULT_BRANCH"]
-      exclude = []
-    }
-  }
-
-  rules {
-    deletion         = true # the branch cannot be deleted
-    non_fast_forward = true # no force pushes
-
-    pull_request {
-      required_approving_review_count   = 0
-      require_code_owner_review         = true
-      dismiss_stale_reviews_on_push     = true # a push after the approval of a pipeline or chart change needs a new approval
-      require_last_push_approval        = false
-      required_review_thread_resolution = false
-    }
-
-    required_status_checks {
-      strict_required_status_checks_policy = false
-      do_not_enforce_on_create             = true
-
-      required_check {
-        context        = "pipeline / test" # job "test" of the shared pipeline, called from the job "pipeline"
-        integration_id = 15368             # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
-      }
-    }
-  }
-
-  # The second code owner needs write access before the code-owner rule can be met.
-  depends_on = [github_team_repository.devs]
+  depends_on = [github_repository_vulnerability_alerts.service]
 }
