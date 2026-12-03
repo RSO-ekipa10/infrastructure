@@ -6,8 +6,8 @@
 # organization secrets below are identifiers, secrets only so the public deploy logs mask them
 # (README.md, "Secrets and identifiers").
 #
-# First plan: "3 to import, 13 to add, 2 to change, 0 to destroy" (README.md, "First apply").
-# The only "~" lines allowed in it are named above the two resources they belong to.
+# First plan: "15 to import, 108 to add, 14 to change, 0 to destroy" (README.md, "First apply").
+# The only "~" lines allowed in it are named above github_repository.service.
 
 data "github_organization" "this" {
   name         = var.github_owner
@@ -193,4 +193,79 @@ resource "github_repository_dependabot_security_updates" "service" {
   enabled    = true
 
   depends_on = [github_repository_vulnerability_alerts.service]
+}
+
+# Environment production of each repository: deploys only from main, no reviewers, so every
+# change on main deploys by itself (ADR-011, ADR-025). Its deployment history is evidence and is
+# never deleted. Created here, not imported: the re-created repositories have none.
+resource "github_repository_environment" "production" {
+  for_each = local.deploy_repositories
+
+  repository          = github_repository.service[each.key].name
+  environment         = each.value
+  can_admins_bypass   = true
+  prevent_self_review = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "production_main" {
+  for_each = local.deploy_repositories
+
+  repository     = github_repository.service[each.key].name
+  environment    = github_repository_environment.production[each.key].environment
+  branch_pattern = "main"
+}
+
+# Ruleset on the default branch of each repository (rulesets are free on public repositories),
+# active from the apply: main changes only through a pull request whose "pipeline / test",
+# reported by GitHub Actions, passed (ADR-025). No review is required (team decision
+# 2026-12-03), so a pull request merges as soon as its check is green. No bypass actors.
+
+resource "github_repository_ruleset" "service_default_branch" {
+  for_each = local.deploy_repositories
+
+  name        = "protect-default-branch"
+  repository  = github_repository.service[each.key].name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true # the branch cannot be deleted
+    non_fast_forward = true # no force pushes
+
+    pull_request {
+      required_approving_review_count   = 0
+      require_code_owner_review         = false
+      dismiss_stale_reviews_on_push     = false
+      require_last_push_approval        = false
+      required_review_thread_resolution = false
+    }
+
+    required_status_checks {
+      strict_required_status_checks_policy = false
+      do_not_enforce_on_create             = true
+
+      required_check {
+        context        = "pipeline / test" # job "test" of the shared pipeline, called from the job "pipeline"
+        integration_id = 15368             # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
+      }
+    }
+  }
+
+  depends_on = [github_team_repository.devs]
 }
