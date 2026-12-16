@@ -11,6 +11,9 @@
 #       terraform -chdir=envs/prod plan -out=plan.tfplan
 #     Target: "2 to import, 0 to add, 0 to change, 0 to destroy". A "~" line is a value that
 #     differs from Azure: write Azure's value here, never accept the change.
+#     min_count and max_count below are the decided range (ADR-063), not what the hand-made
+#     cluster started with: adopt only after the autoscaler command of the README ("Scaling the
+#     cluster") has run, or they show as "~".
 #     STOP on "must be replaced", "forces replacement", "-/+" or "destroy" for rso-rg or
 #     rso-cluster: that deletes the cluster and everything on it.
 #     Look at: both maintenance windows (a missing block here DELETES that window in Azure),
@@ -80,9 +83,9 @@
 #     name                         = "agentpool" # a rename forces a new cluster
 #     vm_size                      = "Standard_DS2_v2"
 #     auto_scaling_enabled         = true
-#     min_count                    = 2 # Q-29 (ADR-039): lowered after the M1 measurements, as a reviewed apply
-#     max_count                    = 5 # Q-29 lowers it at the first start
-#     node_count                   = 2 # owned by the autoscaler, see ignore_changes
+#     min_count                    = 1 # ADR-063: one node holds the stack; Azure has this once the README's autoscaler command ran
+#     max_count                    = 2 # ADR-063: a second node only while Pods are Pending
+#     node_count                   = 1 # owned by the autoscaler, see ignore_changes
 #     os_disk_type                 = "Managed"
 #     os_disk_size_gb              = 128 # a change rotates the nodes
 #     max_pods                     = 110 # a change rotates the nodes
@@ -106,6 +109,13 @@
 #
 #   node_provisioning_profile {
 #     mode = "Manual" # an "Auto" (node auto-provisioning) cluster cannot be stopped and started
+#   }
+#
+#   # KEDA as the AKS add-on, for the consumers that scale on their backlog (ADR-063). It may be
+#   # on only for the scaling demo, so the README's commands switch it and ignore_changes below
+#   # keeps a plan from switching it back.
+#   workload_autoscaler_profile {
+#     keda_enabled = true
 #   }
 #
 #   # Azure has both upgrade windows (aksManagedAutoUpgradeSchedule and
@@ -156,6 +166,7 @@
 #     ignore_changes = [
 #       default_node_pool[0].node_count,                 # the autoscaler changes it
 #       node_provisioning_profile[0].default_node_pools, # Azure reports null in Manual mode; the provider default "Auto" would show as "~"
+#       workload_autoscaler_profile,                     # KEDA is switched by hand (README), on or off
 #     ]
 #   }
 # }

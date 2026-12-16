@@ -270,6 +270,52 @@ In this order:
 If the plan says the state is locked, someone else is running Terraform: wait, never force the
 unlock.
 
+## Scaling the cluster
+
+Decided in ADR-063: the node pool's autoscaler runs between one and two nodes, so a second node
+exists only while Pods are Pending. KEDA scales audit, which reads events and should follow its
+backlog; the HorizontalPodAutoscaler stays for market-data only.
+
+The cluster is not adopted yet, so each change is one command, run by hand once and only after
+its cost was checked. Afterwards the adoption code (`envs/prod/imports.tf`) matches Azure.
+Stopping and starting the cluster keeps all of it.
+
+**The autoscaler's range.** The hand-made pool runs two to five nodes.
+
+```bash
+az aks nodepool update --resource-group rso-rg --cluster-name rso-cluster --name agentpool \
+  --update-cluster-autoscaler --min-count 1 --max-count 2
+kubectl get nodes     # afterwards, read-only
+```
+
+Cost: less than before while one node is enough (one Standard_DS2_v2 instead of two). The second
+one costs about USD 0.14 an hour while it runs; the autoscaler removes it once it has not been
+needed for about ten minutes.
+
+**KEDA on.**
+
+```bash
+az aks update --resource-group rso-rg --name rso-cluster --enable-keda
+kubectl get pods -n kube-system -o wide | grep -i keda
+kubectl describe nodes | grep -A 12 'Allocated resources'
+```
+
+The add-on has no charge of its own, but its Pods in `kube-system` reserve CPU and memory that
+cannot be changed. Read them right after (the two read-only commands) and decide: if the whole
+stack still fits one node, KEDA stays on and audit's prod values set `keda.enabled`; otherwise
+it is on only for the scaling demo. The numbers and the decision are recorded in audit's README.
+
+**KEDA off.** In this order:
+
+1. audit's ScaledObject off: `keda.enabled` false in its values, deployed.
+2. `az aks update --resource-group rso-rg --name rso-cluster --disable-keda`
+
+The other way round, audit's release still holds an object whose kind is gone, and its next
+upgrade fails.
+
+KEDA reads the consumers' lag from the broker's monitoring port 8222, so the broker's
+NetworkPolicy has to admit `kube-system` there.
+
 ## Adding the next service repository
 
 1. Create the repository by hand (`gh repo create RSO-ekipa10/<repo> --public`).
@@ -494,11 +540,14 @@ time.
 | Managed identity, federated credential, role assignments, resource lock | free |
 | GitHub variables, secrets, team access, environment, ruleset, secret scanning, push protection, Dependabot security updates (public repositories, GitHub Free) | free |
 | Running plan and apply | free; until the cluster is adopted the plan reads only the cluster's ID, which works while it is stopped |
+| A second node ([Scaling the cluster](#scaling-the-cluster)) | about USD 0.14 an hour, only while the autoscaler keeps it |
+| The KEDA add-on | no charge of its own; its Pods take room on the node |
 
 ## Next steps
 
-- Adopt `rso-rg` and `rso-cluster` (`envs/prod/imports.tf`, needs the cluster running). After
-  that every plan refreshes the cluster, and the provider reads its user credential on each
+- Adopt `rso-rg` and `rso-cluster` (`envs/prod/imports.tf`, needs the cluster running), and only
+  after the autoscaler command of [Scaling the cluster](#scaling-the-cluster), so the import plan
+  shows no `~` on the node counts. After that every plan refreshes the cluster, and the provider reads its user credential on each
   refresh. If that read fails while the cluster is stopped (imports.tf point 1, to be confirmed
   at the adoption), plan while it runs, or use `-refresh=false` only for changes that do not
   touch `rso-rg` or `rso-cluster`; such a plan does not see drift. After the adoption the state
