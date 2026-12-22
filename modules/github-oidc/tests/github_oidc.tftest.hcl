@@ -45,6 +45,63 @@ run "assigns_no_role_by_default" {
   }
 }
 
+run "assigns_built_in_and_custom_roles" {
+  command = plan
+
+  variables {
+    role_assignments = {
+      built_in = {
+        scope = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg"
+        role  = "Reader"
+      }
+      custom = {
+        scope   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg"
+        role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.this["built_in"].role_definition_name == "Reader"
+    error_message = "A built-in role is assigned by its name."
+  }
+
+  assert {
+    condition     = endswith(azurerm_role_assignment.this["custom"].role_definition_id, "11111111-1111-1111-1111-111111111111")
+    error_message = "A custom role is assigned by its ID."
+  }
+}
+
+run "refuses_a_role_given_twice" {
+  command = plan
+
+  variables {
+    role_assignments = {
+      both = {
+        scope   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg"
+        role    = "Reader"
+        role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+      }
+    }
+  }
+
+  expect_failures = [var.role_assignments]
+}
+
+run "refuses_an_assignment_without_a_role" {
+  command = plan
+
+  variables {
+    role_assignments = {
+      neither = {
+        scope = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test-rg"
+      }
+    }
+  }
+
+  expect_failures = [var.role_assignments]
+}
+
 run "refuses_more_than_20_repositories" {
   command = plan
 

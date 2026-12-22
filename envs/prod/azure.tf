@@ -1,28 +1,14 @@
-# Azure: the identity the deploy jobs of the service repositories log in as.
+# Azure: the identity the jobs of the repository deployments log in as. Argo CD in the cluster brings
+# in new versions of the services by itself, so no service repository logs in to Azure.
 #
 # rso-rg and rso-cluster were made by hand and are only READ here (data sources); adopting them
 # is prepared in imports.tf.
 
 locals {
-  # Repository whose deploy job logs in to Azure => GitHub environment of that job.
-  # One line per service repository once it has a deploy job (README.md). A listed repository
-  # must exist on GitHub before the plan: its secrets are made visible to it by repository ID.
-  # audit-export is missing on purpose: an Azure Function deployed on its own, no AKS deploy job.
+  # Repository whose jobs log in to Azure => GitHub environment of those jobs. It must exist on
+  # GitHub before the plan: its secrets are made visible to it by repository ID.
   deploy_repositories = {
-    markets          = "production"
-    trading          = "production"
-    market-data      = "production"
-    market-maker     = "production"
-    broker           = "production"
-    observability    = "production"
-    tenants          = "production"
-    payments         = "production"
-    audit            = "production"
-    payment-provider = "production"
-    identity         = "production"
-    gateway          = "production"
-    database         = "production"
-    web              = "production"
+    deployments = "production"
   }
 }
 
@@ -70,6 +56,24 @@ locals {
   rso_cluster_id = one(data.azurerm_resources.rso_cluster.resources[*].id)
 }
 
+# No built-in role covers just this: the next bigger one, Azure Kubernetes Service Contributor Role,
+# may also change and delete the cluster. Reading the power state comes with the cluster user role.
+# The name has to be unique in the whole directory, not only in this subscription.
+resource "azurerm_role_definition" "cluster_power" {
+  name        = "RSO-ekipa10 cluster start and stop"
+  scope       = data.azurerm_resource_group.rso.id
+  description = "Start and stop the clusters of rso-rg, nothing else."
+
+  permissions {
+    actions = [
+      "Microsoft.ContainerService/managedClusters/start/action",
+      "Microsoft.ContainerService/managedClusters/stop/action",
+    ]
+  }
+
+  assignable_scopes = [data.azurerm_resource_group.rso.id]
+}
+
 module "deploy_identity" {
   source = "../../modules/github-oidc"
 
@@ -87,13 +91,17 @@ module "deploy_identity" {
   }
 
   role_assignments = {
-    # Enough to fetch a kubeconfig and run Helm. Without Entra ID integration and with local
-    # accounts on, this role hands out the admin kubeconfig, so it is cluster admin in effect.
+    # Enough to fetch a kubeconfig. Without Entra ID integration and with local accounts on, this
+    # role hands out the admin kubeconfig, so it is cluster admin in effect.
     # Accepted for now (team decision C, 2026-11-04), revisited after milestone M2; least
     # privilege needs Entra ID integration with Azure RBAC for Kubernetes.
     aks_cluster_user = {
       scope = local.rso_cluster_id
       role  = "Azure Kubernetes Service Cluster User Role"
+    }
+    aks_power = {
+      scope   = local.rso_cluster_id
+      role_id = azurerm_role_definition.cluster_power.role_definition_resource_id
     }
   }
 
