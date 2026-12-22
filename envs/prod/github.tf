@@ -250,18 +250,29 @@ resource "github_repository_environment_deployment_policy" "production_main" {
   branch_pattern = "main"
 }
 
-# Ruleset on the default branch of each service repository (rulesets are free on public repositories),
-# active from the apply: main changes only through a pull request whose "pipeline / test",
-# reported by GitHub Actions, passed (ADR-025). No review is required (team decision
-# 2026-12-03), so a pull request merges as soon as its check is green. No bypass actors.
-
-resource "github_repository_ruleset" "service_default_branch" {
-  for_each = local.service_repositories
+# Ruleset on the default branch of each repository (rulesets are free on public repositories), active
+# from the apply: main changes only through a pull request whose check, reported by GitHub Actions,
+# passed (ADR-025). No review is required, so a pull request merges as soon as its check is green.
+#
+# One exception: the release App writes to main of deployments directly. What it writes, the version
+# of one service, has passed the tests of that service's repository.
+resource "github_repository_ruleset" "default_branch" {
+  for_each = local.managed_repositories
 
   name        = "protect-default-branch"
   repository  = github_repository.managed[each.key].name
   target      = "branch"
   enforcement = "active"
+
+  dynamic "bypass_actors" {
+    for_each = each.key == "deployments" ? [var.release_app_id] : []
+
+    content {
+      actor_id    = bypass_actors.value
+      actor_type  = "Integration"
+      bypass_mode = "always"
+    }
+  }
 
   conditions {
     ref_name {
@@ -287,56 +298,9 @@ resource "github_repository_ruleset" "service_default_branch" {
       do_not_enforce_on_create             = true
 
       required_check {
-        context        = "pipeline / test" # job "test" of the shared pipeline, called from the job "pipeline"
-        integration_id = 15368             # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
-      }
-    }
-  }
-
-  depends_on = [github_team_repository.devs]
-}
-
-# The same for deployments, with one exception: the release App writes to main directly. What it
-# writes, the version of one service, has passed the tests of that service's repository. A person
-# needs a pull request with the green check here too.
-resource "github_repository_ruleset" "deployments_default_branch" {
-  name        = "protect-default-branch"
-  repository  = github_repository.managed["deployments"].name
-  target      = "branch"
-  enforcement = "active"
-
-  bypass_actors {
-    actor_id    = var.release_app_id
-    actor_type  = "Integration"
-    bypass_mode = "always"
-  }
-
-  conditions {
-    ref_name {
-      include = ["~DEFAULT_BRANCH"]
-      exclude = []
-    }
-  }
-
-  rules {
-    deletion         = true
-    non_fast_forward = true
-
-    pull_request {
-      required_approving_review_count   = 0
-      require_code_owner_review         = false
-      dismiss_stale_reviews_on_push     = false
-      require_last_push_approval        = false
-      required_review_thread_resolution = false
-    }
-
-    required_status_checks {
-      strict_required_status_checks_policy = false
-      do_not_enforce_on_create             = true
-
-      required_check {
-        context        = "check"
-        integration_id = 15368 # GitHub Actions, as above
+        # "pipeline / test": job "test" of the shared pipeline, called from the job "pipeline".
+        context        = each.key == "deployments" ? "check" : "pipeline / test"
+        integration_id = 15368 # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
       }
     }
   }
