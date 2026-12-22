@@ -32,7 +32,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | The settings of the `.github` repository | Not adopted, only the team's access to it. Its security settings are turned on by hand ([First apply](#first-apply), point 8). |
 | Credentials (`DOCKERHUB_TOKEN`, database passwords, ...) | See [Secrets](#secrets-and-identifiers). |
 | Two-factor authentication for the organization | The API cannot change it; turned on by hand. |
-| Kubernetes objects | Helm, from each service's pipeline. |
+| Kubernetes objects | Helm, from each service's pipeline. The limits of the namespace `prod` belong to no service: `cluster/prod-limits.yaml`, applied by hand ([Limits of the prod namespace](#limits-of-the-prod-namespace)). |
 
 The rulesets are active from the first apply. Each requires a pull request whose check
 `pipeline / test` passed (reported by the GitHub Actions app; nothing else can report it) and
@@ -62,6 +62,7 @@ envs/test/            the same for the test organization tmp-tmppp: own state ke
                       reads rso-rg and rso-cluster only (see Test organization)
 modules/github-oidc/  reusable: identity, one federated credential per repository, roles
   tests/              terraform test with a mock provider (plan only, no Azure access)
+cluster/              prod-limits.yaml: ResourceQuota and LimitRange of the namespace prod
 .tflint.hcl           TFLint with the azurerm ruleset
 ```
 
@@ -316,6 +317,43 @@ upgrade fails.
 KEDA reads the consumers' lag from the broker's monitoring port 8222, so the broker's
 NetworkPolicy has to admit `kube-system` there.
 
+## Limits of the prod namespace
+
+All services and all organizations share the namespace `prod`. `cluster/prod-limits.yaml` caps what
+the namespace may take together (ResourceQuota) and gives a container that asks for nothing small
+defaults (LimitRange), so a wrong replica count or a forgotten request cannot starve the ingress,
+the monitoring or the node itself. It also refuses a second public address and more than four disks,
+both of which cost money.
+
+Applied once, right after the namespace is created and before the first deploy, and again after a
+change of the file:
+
+```bash
+kubectl apply -f cluster/prod-limits.yaml --dry-run=server   # checks only
+kubectl apply -f cluster/prod-limits.yaml
+kubectl describe resourcequota,limitrange -n prod            # used and allowed, read-only
+```
+
+Where the numbers come from, with every service scaled to its maximum (ADR-063):
+
+| In `prod` | Pods | CPU requests | Memory requests | Memory limits |
+|---|---|---|---|---|
+| PostgreSQL | 1 | 100m | 384Mi | 768Mi |
+| NATS | 1 | 50m | 96Mi | 256Mi |
+| Keycloak | 1 | 250m | 768Mi | 1Gi |
+| tenants, payments, market-maker | 3 | 150m | 288Mi | 768Mi |
+| audit, markets, trading, two each | 6 | 300m | 576Mi | 1536Mi |
+| market-data, two | 2 | 100m | 256Mi | 768Mi |
+| payment-provider, web | 2 | 35m | 80Mi | 256Mi |
+| **Together** | **16** | **985m** | **2448Mi** | **5376Mi** |
+| All rolling updates at once, a setup, a test and a backup Pod | +8 | +215m | +464Mi | +1280Mi |
+| **Quota** | **30** | **1500m** | **3584Mi** | **8Gi** |
+
+A Pod over the quota is not created: its Deployment says so (`kubectl describe replicaset -n prod`,
+"exceeded quota") and the release fails and rolls back. So raise the numbers here before a new
+service or a third replica, not after. The quota stays below one node's room (2 vCPU and 7 GiB,
+less what AKS reserves), because the gateway and the monitoring live in namespaces of their own.
+
 ## Adding the next service repository
 
 1. Create the repository by hand (`gh repo create RSO-ekipa10/<repo> --public`).
@@ -508,7 +546,8 @@ Azure trusts it through the federated credential.
 
 `.github/workflows/terraform.yml` runs on every pull request and every push to `main`:
 `terraform fmt -check`, `init -backend=false` and `validate`, the module tests (mock provider),
-TFLint with the azurerm ruleset, and Checkov (Terraform and workflow policies). The job has
+TFLint with the azurerm ruleset, Checkov (Terraform and workflow policies), and kubeconform, which
+holds `cluster/` against the Kubernetes schemas. The job has
 read-only access to the repository and no cloud credentials. Actions are pinned to full commit
 SHAs and the providers to the versions in `envs/prod/.terraform.lock.hcl`. Checkov's one
 expected finding, `CKV_GIT_1` (the repository is public), is skipped inline on that repository
@@ -524,8 +563,9 @@ and pastes the summary into the pull request.
 
 Dependabot can move only the providers (the lock file) and the pinned actions. It does not see
 the tool versions: Terraform (`TERRAFORM_VERSION` in `terraform.yml`, `required_version` in the
-`versions.tf` files), TFLint (`TFLINT_VERSION`), the TFLint azurerm ruleset (`.tflint.hcl`) and
-Checkov (`CHECKOV_VERSION`). Bump them by hand, monthly: look up the latest release
+`versions.tf` files), TFLint (`TFLINT_VERSION`), the TFLint azurerm ruleset (`.tflint.hcl`),
+Checkov (`CHECKOV_VERSION`) and kubeconform (`KUBECONFORM_IMAGE`, the same image as in the shared
+service pipeline). Bump them by hand, monthly: look up the latest release
 (`gh release view -R hashicorp/terraform`, `-R terraform-linters/tflint`,
 `-R terraform-linters/tflint-ruleset-azurerm`, `-R bridgecrewio/checkov`), change the line and
 let the pull request's `terraform` check pass. Pull the matching local Docker images

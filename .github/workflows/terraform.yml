@@ -24,6 +24,7 @@ env:
   TERRAFORM_VERSION: "1.17.1"
   TFLINT_VERSION: "v0.65.0"
   CHECKOV_VERSION: "3.4.3"
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 
 jobs:
   checks:
@@ -80,3 +81,6 @@ jobs:
           --framework terraform github_actions
           --compact
           --quiet
+
+      - name: Validate the manifests of cluster/
+        run: cat cluster/*.yaml | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary -
