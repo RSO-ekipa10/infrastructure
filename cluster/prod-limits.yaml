@@ -1,0 +1,40 @@
+# What the namespace prod may take from the cluster, and what a container gets that asks for nothing. The namespace
+# belongs to no single service, so no chart owns this file: README.md, "Limits of the prod namespace", has the command
+# and where the numbers come from.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: prod
+  namespace: prod
+spec:
+  hard:
+    # Less than one node offers, so ingress, monitoring and kube-system always find room beside prod.
+    requests.cpu: 1500m
+    requests.memory: 3584Mi
+    # No limits.cpu: the containers have no CPU limit on purpose, and a quota would demand one from each.
+    limits.memory: 8Gi
+    pods: "30"
+    # PostgreSQL, NATS and the backups. Each claim is a disk that is paid for.
+    persistentvolumeclaims: "4"
+    requests.storage: 16Gi
+    # The only public address is the gateway's, in its own namespace; one more would cost money and bypass it.
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# Without defaults the quota would turn away every Pod that leaves a request or a limit out.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: prod
+  namespace: prod
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 10m
+        memory: 32Mi
+      default:
+        memory: 128Mi
+      max:
+        # Keycloak, the largest, has 1Gi.
+        memory: 1Gi
