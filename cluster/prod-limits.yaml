@@ -1,6 +1,6 @@
 # What the namespace prod may take from the cluster, and what a container gets that asks for nothing. The namespace
-# belongs to no single service, so no chart owns this file: README.md, "Limits of the prod namespace", has the command
-# and where the numbers come from.
+# belongs to no single service, so no chart owns this file; Argo CD applies it from here. README.md, "Limits of the prod
+# namespace", says where the numbers come from.
 apiVersion: v1
 kind: ResourceQuota
 metadata:

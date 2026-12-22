@@ -6,8 +6,20 @@
 # organization secrets below are identifiers, secrets only so the public deploy logs mask them
 # (README.md, "Secrets and identifiers").
 #
-# First plan: "15 to import, 108 to add, 14 to change, 0 to destroy" (README.md, "First apply").
-# The only "~" lines allowed in it are named above github_repository.service.
+# First plan: "17 to import, 75 to add, 15 to change, 0 to destroy" (README.md, "First apply").
+# The only "~" lines allowed in it are named above github_repository.managed.
+
+locals {
+  # Built and released by the shared pipeline, whose check "pipeline / test" their rulesets require.
+  # audit-export is missing on purpose: an Azure Function without that pipeline.
+  service_repositories = toset([
+    "markets", "trading", "market-data", "market-maker", "broker", "observability",
+    "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web",
+  ])
+
+  # Repositories whose settings are managed here.
+  managed_repositories = setunion(local.service_repositories, keys(local.deploy_repositories))
+}
 
 data "github_organization" "this" {
   name         = var.github_owner
@@ -21,7 +33,7 @@ data "github_repository" "deploy" {
 }
 
 # ---------------------------------------------------------------------------------------------
-# azure/login values, visible to the deploying repositories only: the client ID as the
+# azure/login values, visible to the repository deployments only: the client ID as the
 # variable vars.AZURE_CLIENT_ID, tenant and subscription as the secrets
 # secrets.AZURE_TENANT_ID and secrets.AZURE_SUBSCRIPTION_ID, read from Azure at plan time.
 
@@ -63,11 +75,25 @@ resource "github_actions_organization_variable" "dockerhub_username" {
   visibility    = "all"
 }
 
-# DOCKERHUB_USERNAME was set by hand before the first pushes (every push to main builds an image
-# and needs it), so the apply adopts it; the value and visibility above are the ones set by hand.
+# The GitHub App whose short-lived tokens the pipelines use to write a new version into the
+# repository deployments (vars.RELEASE_APP_CLIENT_ID). Its private key is the hand-made organization
+# secret RELEASE_APP_KEY, outside Terraform.
+resource "github_actions_organization_variable" "release_app_client_id" {
+  variable_name = "RELEASE_APP_CLIENT_ID"
+  value         = var.release_app_client_id
+  visibility    = "all"
+}
+
+# Both were set by hand, because every push to main builds an image and releases it, so the apply
+# adopts them; the values and visibility above are the ones set by hand.
 import {
   to = github_actions_organization_variable.dockerhub_username
   id = "DOCKERHUB_USERNAME"
+}
+
+import {
+  to = github_actions_organization_variable.release_app_client_id
+  id = "RELEASE_APP_CLIENT_ID"
 }
 
 # AZURE_CLIENT_ID made by hand would make the create fail with "409 Already exists"; then
@@ -98,7 +124,7 @@ resource "github_team_repository" "devs" {
   for_each = toset([
     ".github", "markets", "trading", "market-data", "market-maker", "broker", "observability",
     "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web", "audit-export",
-    "infrastructure",
+    "infrastructure", "deployments",
   ])
 
   team_id    = data.github_team.devs.id
@@ -107,30 +133,30 @@ resource "github_team_repository" "devs" {
 }
 
 # ---------------------------------------------------------------------------------------------
-# The deploying repositories. The team creates them by hand (gh repo create --public); Terraform
-# adopts them with one for_each import and never creates or deletes one. Every value below is
-# what GitHub reports for such a repository, except the description and security_and_analysis,
-# which this configuration sets.
+# The service repositories and deployments. The team creates them by hand (gh repo create
+# --public); Terraform adopts them with one for_each import and never creates or deletes one.
+# Every value below is what GitHub reports for such a repository, except the description and
+# security_and_analysis, which this configuration sets.
 #
 # Allowed "~" lines in the first plan, per repository: description (empty -> "Chance: <name>"),
 # archive_on_destroy and ignore_vulnerability_alerts_during_read (Terraform-only, nothing changes
 # on GitHub) and security_and_analysis (secret scanning and push protection, disabled -> enabled).
 # Any other "~" is drift: write GitHub's value here instead of accepting it.
 #
-# The federated credentials name each repository by its numeric ID, which
-# data.github_repository.deploy reads at plan time: plan only after all of them exist, and never
-# delete and re-create one after the apply without planning and applying again.
+# The federated credential names deployments by its numeric ID, which
+# data.github_repository.deploy reads at plan time: plan only after it exists, and never delete and
+# re-create it after the apply without planning and applying again.
 
 import {
-  for_each = local.deploy_repositories
+  for_each = local.managed_repositories
 
-  to = github_repository.service[each.key]
+  to = github_repository.managed[each.key]
   id = each.key
 }
 
-resource "github_repository" "service" {
+resource "github_repository" "managed" {
   #checkov:skip=CKV_GIT_1: public on purpose (graded code; rulesets and environments need public repositories on GitHub Free)
-  for_each = local.deploy_repositories
+  for_each = local.managed_repositories
 
   name        = each.key
   description = "Chance: ${each.key}"
@@ -177,31 +203,31 @@ resource "github_repository" "service" {
 
 # Dependabot alerts, which the security updates below need. GitHub usually has them on for a
 # public repository; set here so it never depends on that (an idempotent switch).
-resource "github_repository_vulnerability_alerts" "service" {
-  for_each = local.deploy_repositories
+resource "github_repository_vulnerability_alerts" "managed" {
+  for_each = local.managed_repositories
 
-  repository = github_repository.service[each.key].name
+  repository = github_repository.managed[each.key].name
   enabled    = true
 }
 
 # Dependabot pull requests for dependencies with a known vulnerability; they pass the same
 # ruleset as any other pull request.
-resource "github_repository_dependabot_security_updates" "service" {
-  for_each = local.deploy_repositories
+resource "github_repository_dependabot_security_updates" "managed" {
+  for_each = local.managed_repositories
 
-  repository = github_repository.service[each.key].name
+  repository = github_repository.managed[each.key].name
   enabled    = true
 
-  depends_on = [github_repository_vulnerability_alerts.service]
+  depends_on = [github_repository_vulnerability_alerts.managed]
 }
 
-# Environment production of each repository: deploys only from main, no reviewers, so every
-# change on main deploys by itself (ADR-011, ADR-025). Its deployment history is evidence and is
-# never deleted. Created here, not imported: the re-created repositories have none.
+# Environment production of deployments: its jobs reach the cluster only from main and without a
+# reviewer, so a change on main goes out by itself (ADR-011, ADR-025). Its deployment history is
+# evidence and is never deleted.
 resource "github_repository_environment" "production" {
   for_each = local.deploy_repositories
 
-  repository          = github_repository.service[each.key].name
+  repository          = github_repository.managed[each.key].name
   environment         = each.value
   can_admins_bypass   = true
   prevent_self_review = false
@@ -219,21 +245,21 @@ resource "github_repository_environment" "production" {
 resource "github_repository_environment_deployment_policy" "production_main" {
   for_each = local.deploy_repositories
 
-  repository     = github_repository.service[each.key].name
+  repository     = github_repository.managed[each.key].name
   environment    = github_repository_environment.production[each.key].environment
   branch_pattern = "main"
 }
 
-# Ruleset on the default branch of each repository (rulesets are free on public repositories),
+# Ruleset on the default branch of each service repository (rulesets are free on public repositories),
 # active from the apply: main changes only through a pull request whose "pipeline / test",
 # reported by GitHub Actions, passed (ADR-025). No review is required (team decision
 # 2026-12-03), so a pull request merges as soon as its check is green. No bypass actors.
 
 resource "github_repository_ruleset" "service_default_branch" {
-  for_each = local.deploy_repositories
+  for_each = local.service_repositories
 
   name        = "protect-default-branch"
-  repository  = github_repository.service[each.key].name
+  repository  = github_repository.managed[each.key].name
   target      = "branch"
   enforcement = "active"
 
@@ -263,6 +289,54 @@ resource "github_repository_ruleset" "service_default_branch" {
       required_check {
         context        = "pipeline / test" # job "test" of the shared pipeline, called from the job "pipeline"
         integration_id = 15368             # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
+      }
+    }
+  }
+
+  depends_on = [github_team_repository.devs]
+}
+
+# The same for deployments, with one exception: the release App writes to main directly. What it
+# writes, the version of one service, has passed the tests of that service's repository. A person
+# needs a pull request with the green check here too.
+resource "github_repository_ruleset" "deployments_default_branch" {
+  name        = "protect-default-branch"
+  repository  = github_repository.managed["deployments"].name
+  target      = "branch"
+  enforcement = "active"
+
+  bypass_actors {
+    actor_id    = var.release_app_id
+    actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
+
+    pull_request {
+      required_approving_review_count   = 0
+      require_code_owner_review         = false
+      dismiss_stale_reviews_on_push     = false
+      require_last_push_approval        = false
+      required_review_thread_resolution = false
+    }
+
+    required_status_checks {
+      strict_required_status_checks_policy = false
+      do_not_enforce_on_create             = true
+
+      required_check {
+        context        = "check"
+        integration_id = 15368 # GitHub Actions, as above
       }
     }
   }

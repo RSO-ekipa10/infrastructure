@@ -18,6 +18,26 @@ variable "dockerhub_username" {
   }
 }
 
+variable "release_app_client_id" {
+  type        = string
+  description = "Client ID of the GitHub App that writes released versions into the repository deployments (an identifier, not its key; the App's settings page shows it). Export TF_VAR_release_app_client_id each session."
+
+  validation {
+    condition     = can(regex("^Iv[A-Za-z0-9.]{10,}$", var.release_app_client_id))
+    error_message = "release_app_client_id must be the App's client ID, which starts with Iv."
+  }
+}
+
+variable "release_app_id" {
+  type        = number
+  description = "App ID of the same GitHub App; the ruleset of the repository deployments names it. Export TF_VAR_release_app_id each session."
+
+  validation {
+    condition     = var.release_app_id > 0 && floor(var.release_app_id) == var.release_app_id
+    error_message = "release_app_id must be the App ID, a positive whole number (the client ID starts with letters)."
+  }
+}
+
 variable "github_owner" {
   type        = string
   default     = "RSO-ekipa10"
