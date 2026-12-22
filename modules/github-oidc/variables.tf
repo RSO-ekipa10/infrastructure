@@ -43,11 +43,17 @@ variable "repositories" {
 
 variable "role_assignments" {
   type = map(object({
-    scope = string
-    role  = string
+    scope   = string
+    role    = optional(string)
+    role_id = optional(string)
   }))
   default     = {}
-  description = "Azure roles of the identity, keyed by a short label: the scope (resource ID) and a built-in role name."
+  description = "Azure roles of the identity, keyed by a short label: the scope (resource ID) and either the name of a built-in role or the ID of a custom one."
+
+  validation {
+    condition     = alltrue([for assignment in var.role_assignments : (assignment.role == null) != (assignment.role_id == null)])
+    error_message = "Each role assignment needs either role (the name of a built-in role) or role_id (the ID of a custom one)."
+  }
 }
 
 variable "tags" {

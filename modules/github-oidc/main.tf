@@ -35,6 +35,7 @@ resource "azurerm_role_assignment" "this" {
 
   scope                = each.value.scope
   role_definition_name = each.value.role
+  role_definition_id   = each.value.role_id
   principal_id         = azurerm_user_assigned_identity.this.principal_id
   # A new identity may not be replicated yet; giving the type skips the directory lookup.
   principal_type = "ServicePrincipal"
