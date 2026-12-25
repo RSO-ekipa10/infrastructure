@@ -250,6 +250,28 @@ resource "github_repository_environment_deployment_policy" "production_main" {
   branch_pattern = "main"
 }
 
+# Environment stop-later of deployments: the job that stops the cluster again waits here after every start.
+# GitHub's nightly schedule comes hours late, and a node costs money until then. Waiting takes no runner;
+# to stop earlier, use the workflow's "off".
+resource "github_repository_environment" "stop_later" {
+  repository          = github_repository.managed["deployments"].name
+  environment         = "stop-later"
+  wait_timer          = 240 # minutes
+  can_admins_bypass   = true
+  prevent_self_review = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "stop_later_main" {
+  repository     = github_repository.managed["deployments"].name
+  environment    = github_repository_environment.stop_later.environment
+  branch_pattern = "main"
+}
+
 # Ruleset on the default branch of each repository (rulesets are free on public repositories), active
 # from the apply: main changes only through a pull request whose check, reported by GitHub Actions,
 # passed (ADR-025). No review is required, so a pull request merges as soon as its check is green.
