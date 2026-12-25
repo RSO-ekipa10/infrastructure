@@ -23,7 +23,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | Organization variables `AZURE_CLIENT_ID` (visible to `deployments`), `DOCKERHUB_USERNAME` and `RELEASE_APP_CLIENT_ID` (visible to all repositories; set by hand before the pipelines need them and adopted with `import` blocks) | `envs/prod/github.tf` |
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
 | Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
-| The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environment `production` with the deployment branch policy `main` | `envs/prod/github.tf` |
+| The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
 
 | Not managed here | Why |
 |---|---|
@@ -221,7 +221,7 @@ In this order:
    - add, team access (18);
    - add, per managed repository (3 x 15): Dependabot alerts, Dependabot security updates, the
      ruleset;
-   - add, for `deployments` (2): the environment `production`, its branch policy `main`;
+   - add, for `deployments` (4): the environments `production` and `stop-later`, each with its branch policy `main`;
    - change: each `github_repository.managed` with exactly `description`, `archive_on_destroy`,
      `ignore_vulnerability_alerts_during_read` (Terraform-only values) and
      `security_and_analysis` (secret scanning and push protection turned on). Any other `~` line
@@ -235,7 +235,7 @@ In this order:
    gh api repos/RSO-ekipa10/markets --jq .security_and_analysis    # secret scanning and push protection "enabled"
    gh api orgs/RSO-ekipa10/actions/secrets --jq '.secrets[].name'
    gh api repos/RSO-ekipa10/markets/rulesets --jq '.[] | [.name, .enforcement] | @tsv'
-   gh api repos/RSO-ekipa10/deployments/environments --jq '.environments[].name'   # production
+   gh api repos/RSO-ekipa10/deployments/environments --jq '.environments[].name'   # production, stop-later
    ```
 8. By hand (not in Terraform):
    - `.github` repository, Settings > Advanced Security: turn on secret scanning, push
@@ -574,7 +574,7 @@ time.
 |---|---|
 | State storage account and container | well under USD 0.10 a month |
 | Managed identity, federated credential, custom role, role assignments, resource lock | free |
-| The cluster | by the hour while it is on; the workflow `cluster` of `deployments` turns it off every night. What stays while it is off: its disks (about USD 2 a month) and perhaps its load balancer and public addresses, to be read from the bill |
+| The cluster | by the hour while it is on; the workflow `cluster` of `deployments` turns it off four hours after a start and every night. What stays while it is off: its disks (about USD 2 a month) and perhaps its load balancer and public addresses, to be read from the bill |
 | GitHub variables, secrets, team access, environment, ruleset, secret scanning, push protection, Dependabot security updates (public repositories, GitHub Free) | free |
 | Running plan and apply | free; until the cluster is adopted the plan reads only the cluster's ID, which works while it is stopped |
 | A second node ([Scaling the cluster](#scaling-the-cluster)) | about USD 0.14 an hour, only while the autoscaler keeps it |
