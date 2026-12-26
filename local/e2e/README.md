@@ -13,8 +13,8 @@ It takes about two minutes when the images and the services are built, most of i
 
 ## What it checks
 
-Ana runs an organization, Bor joins it, and Eva runs another one. They sign up and sign in on Keycloak's own pages, with
-the authorization code flow and PKCE of the web app's client, and read their mails in Mailpit. The web app and the
+Ana runs an organization, Bor trades in it, and Eva runs another one. They sign up and sign in on Keycloak's own pages,
+with the authorization code flow and PKCE of the web app's client, and read their mails in Mailpit. The web app and the
 gateway are not part of it: the calls go to the ports of the services.
 
 | Step | What happens |
@@ -22,6 +22,13 @@ gateway are not part of it: the calls go to the ports of the services.
 | `platform-admin` | The first login with the temporary password asks for a new one and nothing else; the token opens the list of organizations and no organization's data |
 | `sign-up` | A form without a password, one mail, the password behind its link, a verified address in the token; a wrong password is refused |
 | `organizations` | Ana creates one and is its admin; Keycloak gets it with its groups; Bor joins with an invite code that nobody can use twice; what a trader and somebody from outside may not do |
+| `deposits` | A payment on the provider's page, its webhook, the credits in trading; a declined payment; a request repeated with its key |
+| `trading` | A market from the draft to the first offers of the market maker; Bor buys and sells; market-data shows both trades over GraphQL |
+| `sharing` | Links for everyone, for members and for single addresses: who sees the market, who gets in, and a link taken back |
+| `withdrawals` | One paid out, debited over gRPC; one that the provider refuses, which ends in a refund |
+| `settlement` | The market closes and pays; what Ana and Bor have then is what was paid in less what was paid out, to the millionth |
+| `suspension` | A suspended organization makes no markets, orders or invites, but its members get their credits out; then it works again |
+| `books` | The audit log has every kind of event and its chain holds; trading's balances equal a replay of its ledger; no consumer has set an event aside; every service counts its requests and has logged no error |
 
 ## In parts
 
@@ -29,7 +36,7 @@ gateway are not part of it: the calls go to the ports of the services.
 ./run.sh up                    # the containers
 ./run.sh start                 # the services
 ./run.sh flows                 # all steps, as often as you like: each time with new people
-./run.sh flows sign-up         # one step, with the steps it needs before it
+./run.sh flows sharing         # one step, with the steps it needs before it
 ./run.sh down
 ```
 

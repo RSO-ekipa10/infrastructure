@@ -13,7 +13,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPOS_DIR=$(cd "${REPOS_DIR:-$here/../../..}" && pwd)
 export REPOS_DIR
 services=(tenants payments audit markets trading market-data market-maker) # in the order of their ports in env.sh
-ports=(5432 4222 8222 8081 9001 8025 8082 810{1..7} 910{1..7} 8115 8125)
+ports=(5432 4222 8222 8081 9001 8025 8082 810{1..7} 910{1..8} 8115 8125)
 logs=$here/logs
 mkdir -p "$logs"
 

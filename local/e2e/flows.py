@@ -2,6 +2,7 @@
 
 import sys
 
+import market
 import organization
 from cast import Cast
 from report import Report
@@ -11,6 +12,14 @@ STEPS = {
     "platform-admin": (organization.platform_admin, []),
     "sign-up": (organization.sign_up, []),
     "organizations": (organization.organizations, ["sign-up"]),
+    "deposits": (market.deposits, ["organizations"]),
+    "trading": (market.trading, ["deposits"]),
+    "sharing": (market.sharing, ["trading"]),
+    "withdrawals": (market.withdrawals, ["trading"]),
+    "settlement": (market.settlement, ["withdrawals"]),
+    "suspension": (market.suspension, ["platform-admin", "trading"]),
+    # Last: it looks at what all the others have left behind.
+    "books": (market.books, ["sharing", "settlement", "suspension"]),
 }
 
 
