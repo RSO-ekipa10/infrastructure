@@ -332,10 +332,13 @@ kubectl get pods -n kube-system -o wide | grep -i keda
 kubectl describe nodes | grep -A 12 'Allocated resources'
 ```
 
-The add-on has no charge of its own, but its Pods in `kube-system` reserve CPU and memory that
-cannot be changed. Read them right after (the two read-only commands) and decide: if the whole
-stack still fits one node, KEDA stays on and audit's prod values set `keda.enabled`; otherwise
-it is on only for the scaling demo. Terraform leaves the add-on alone (`ignore_changes`). The numbers and the decision are recorded in audit's README.
+The add-on has no charge of its own, but its six Pods in `kube-system` reserve CPU and memory that
+cannot be changed: 420m, a fifth of what a node gives (KEDA 2.17.3, read on 2026-12-26). So it is on
+only to show the scaling, which audit's README describes. Terraform leaves it alone
+(`ignore_changes`).
+
+Two operators run, and only the leading one answers the metrics server. It took that server more than
+three minutes to find it; until then `kubectl get hpa -n prod` says `<unknown>` and nothing scales.
 
 **KEDA off.** In this order:
 
