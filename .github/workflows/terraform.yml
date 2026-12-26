@@ -19,7 +19,7 @@ concurrency:
 env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
-  # Tool versions. Dependabot cannot see them (only actions and providers): bump by hand, monthly
+  # Tool versions. Dependabot cannot see them (.github/dependabot.yml): bump by hand, monthly
   # (README.md, "Tool versions").
   TERRAFORM_VERSION: "1.17.1"
   TFLINT_VERSION: "v0.65.0"
