@@ -1,0 +1,64 @@
+---
+# The command-line tools of the project on this machine, at the versions of vars/versions.yml.
+#
+#   ansible-playbook site.yml --check --diff --ask-become-pass     what a run would change
+#   ansible-playbook site.yml --ask-become-pass
+#   ansible-playbook site.yml --tags versions                      only compare what is installed, without root
+#
+# Tags: tools, docker, azure, versions.
+- name: Set up the development machine
+  hosts: localhost
+  gather_facts: true
+  gather_subset: [min]
+  vars_files: [vars/versions.yml]
+
+  tasks:
+    - name: Refuse a system without the packages of Docker and Microsoft
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] in ['Debian', 'Ubuntu']
+          - ansible_facts['architecture'] in ['x86_64', 'aarch64']
+        fail_msg: Debian or Ubuntu on x86_64 or arm64 only (WSL included)
+        quiet: true
+      tags: [always]
+
+    - name: Install what unpacks the downloads
+      ansible.builtin.apt:
+        name: [unzip, xz-utils]
+        state: present
+        update_cache: true
+        cache_valid_time: 86400
+      become: true
+      tags: [tools]
+
+    - name: Install the tools that are downloaded
+      ansible.builtin.include_tasks:
+        file: tasks/tool.yml
+        apply: {tags: [tools]}
+      loop: "{{ tools }}"
+      loop_control:
+        loop_var: tool
+        label: "{{ tool.name }} {{ versions[tool.name] }}"
+      tags: [tools]
+
+    - name: Install Docker
+      ansible.builtin.import_tasks: tasks/apt_repository.yml
+      vars:
+        repository: docker
+        uri: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+        component: stable
+        packages: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+      tags: [docker]
+
+    - name: Install the Azure CLI
+      ansible.builtin.import_tasks: tasks/apt_repository.yml
+      vars:
+        repository: microsoft
+        uri: https://packages.microsoft.com/repos/azure-cli/
+        component: main
+        packages: [azure-cli]
+      tags: [azure]
+
+    - name: Compare the versions
+      ansible.builtin.import_tasks: tasks/versions.yml
+      tags: [versions]

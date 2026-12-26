@@ -5,7 +5,8 @@ you work on runs natively against it, alone or with the others. Nothing here tou
 
 ## What you need
 
-- Node.js 24 with npm, and Docker Engine with the compose plugin.
+- Node.js 24 with npm, and Docker Engine with the compose plugin. The playbook in [`../ansible`](../ansible/README.md)
+  installs them.
 - The repositories side by side in one folder, since Keycloak is built from `../../identity` and the payment provider
   from `../../payment-provider`. When they are somewhere else, `REPOS_DIR` names the folder.
 - About 1 GB of memory for the containers, most of it Keycloak's.

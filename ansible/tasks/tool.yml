@@ -1,0 +1,102 @@
+---
+# One entry of "tools": its version is unpacked into a folder of its own, then the links are pointed there. An installed
+# version is never touched again, and going back to one is changing the number.
+- name: Look for the version and for the names of the programs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ [home ~ '/.complete'] + links }}"
+  register: found
+  vars: &paths
+    home: "{{ tools_root }}/{{ tool.name }}/{{ versions[tool.name] }}"
+    links: "{{ tool.programs | map('basename') | map('regex_replace', '^', tools_bin ~ '/') | list }}"
+
+# Somebody else's program, for example from Helm's own install script. Said before anything is downloaded.
+- name: Leave a program alone that is not a link
+  ansible.builtin.assert:
+    that: taken | length == 0
+    fail_msg: "{{ taken | join(', ') }} was not installed from here. Move it away and run again."
+    quiet: true
+  vars:
+    taken: "{{ found.results[1:] | selectattr('stat.exists') | rejectattr('stat.islnk') | map(attribute='item') | list }}"
+
+- name: Say what is missing (dry run)
+  ansible.builtin.debug:
+    msg: "{{ tool.name }} {{ versions[tool.name] }} would come from {{ tool.url }}"
+  changed_when: true
+  when: ansible_check_mode and not found.results[0].stat.exists
+
+- name: Install the version
+  when: not ansible_check_mode and not found.results[0].stat.exists
+  become: true
+  vars: *paths
+  block:
+    - name: Make a folder for the download
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: chance-tools-
+      register: download
+
+    - name: Download and compare the checksum
+      ansible.builtin.get_url:
+        url: "{{ tool.url }}"
+        dest: "{{ download.path }}/{{ tool.url | basename }}"
+        checksum: "sha256:{{ tool.checksums }}"
+        mode: "0755"
+      register: file
+      retries: 3
+      delay: 5
+      until: file is succeeded
+
+    - name: Make the folder of the version
+      ansible.builtin.file:
+        path: "{{ home }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # The archives hold the user ids of whoever packed them.
+    - name: Unpack
+      ansible.builtin.unarchive:
+        src: "{{ file.dest }}"
+        dest: "{{ home }}"
+        remote_src: true
+        owner: root
+        group: root
+        extra_opts: "{{ ['--strip-components=' ~ tool.strip] if tool.strip is defined else [] }}"
+      when: tool.archive | default(true)
+
+    - name: Put the program in place
+      ansible.builtin.copy:
+        src: "{{ file.dest }}"
+        dest: "{{ home }}/{{ tool.programs[0] }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      when: not (tool.archive | default(true))
+
+    # Written last: a run that broke off in between starts over.
+    - name: Mark the version as complete
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ home }}/.complete"
+        owner: root
+        group: root
+        mode: "0644"
+  always:
+    - name: Remove the download
+      ansible.builtin.file:
+        path: "{{ download.path }}"
+        state: absent
+      when: download.path is defined
+
+- name: Link the programs
+  ansible.builtin.file:
+    src: "{{ home }}/{{ item }}"
+    dest: "{{ tools_bin }}/{{ item | basename }}"
+    state: link
+  loop: "{{ tool.programs }}"
+  become: true
+  when: not ansible_check_mode or found.results[0].stat.exists
+  vars: *paths

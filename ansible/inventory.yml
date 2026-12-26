@@ -1,0 +1,8 @@
+---
+# Named here, localhost gets the system's Python, which has the bindings for apt. The implicit localhost would run on the
+# Python of the virtual environment, which has not.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: /usr/bin/python3

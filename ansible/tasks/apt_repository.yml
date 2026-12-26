@@ -1,0 +1,29 @@
+---
+# A vendor's apt repository and packages from it. The key is in files/<repository>.asc, so none is fetched and trusted
+# during the run.
+- name: Add the repository
+  ansible.builtin.deb822_repository:
+    name: "{{ repository }}"
+    types: [deb]
+    uris: "{{ uri }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: "{{ component }}"
+    architectures: "{{ arch }}"
+    signed_by: "{{ lookup('ansible.builtin.file', repository ~ '.asc') }}"
+    install_python_debian: true
+  register: added
+  become: true
+
+# apt cannot look for packages in a repository that a dry run did not add.
+- name: Say what is missing (dry run)
+  ansible.builtin.debug:
+    msg: "{{ packages | join(', ') }} would come from {{ uri }}"
+  when: ansible_check_mode and added is changed
+
+- name: Install the packages
+  ansible.builtin.apt:
+    name: "{{ packages | zip(packages | map('extract', apt_versions)) | map('join', '=') | list }}"
+    state: present
+    update_cache: "{{ added is changed }}"
+  become: true
+  when: not ansible_check_mode or added is not changed
