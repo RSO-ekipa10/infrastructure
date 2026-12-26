@@ -71,8 +71,15 @@ envs/test/            the same for the test organization tmp-tmppp: own state ke
 modules/github-oidc/  reusable: identity, one federated credential per repository, roles
   tests/              terraform test with a mock provider (plan only, no Azure access)
 cluster/              prod-limits.yaml: ResourceQuota and LimitRange of the namespace prod
+local/                what the services need on a development machine, and how to run them there
 .tflint.hcl           TFLint with the azurerm ruleset
 ```
+
+## Local development
+
+[`local/`](local/README.md) needs neither Azure nor GitHub: `docker compose up -d --wait --build` starts what the
+services depend on (PostgreSQL with a database and a login for each, NATS with JetStream, Keycloak with the realm
+of `identity`, a mail catcher, the mock payment provider), and one service or all seven run natively against it.
 
 ## OIDC subject
 
@@ -619,6 +626,9 @@ let the pull request's `terraform` check pass. Pull the matching local Docker im
 (`hashicorp/terraform:<version>`, `ghcr.io/terraform-linters/tflint:<version>`) at the same
 time.
 
+`local/compose.yaml` repeats versions that are decided elsewhere: PostgreSQL in `database`, NATS in
+`broker`, Mailpit in `identity`. They change there first.
+
 ## Costs
 
 | Item | Cost |
@@ -638,5 +648,5 @@ time.
   sources stay.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
-- A ruleset for this repository and `.github`, which deploy nothing and are not in
-  `local.deploy_repositories`.
+- A ruleset for this repository and `.github`, which release nothing and are not in
+  `local.managed_repositories`.
