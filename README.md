@@ -312,6 +312,15 @@ the memory (the services use 30 to 40 MiB each).
 Cost: about USD 0.14 an hour for each node (Standard_DS2_v2). The autoscaler removes the second one
 once it has not been needed for about ten minutes.
 
+**What was taken off to fit one node.** All Pods together reserved 2147m of the 1900m one node gives,
+and used about 200m on each of two. Two parts of AKS that nothing here uses are off in `cluster.tf`:
+
+- workload identity (200m): it lets Pods log in to Azure, and no Pod does. The jobs of `deployments`
+  log in with their own federated credential, which does not need it. The OIDC issuer stays: turning
+  that off would mean a new cluster.
+- the image cleaner (100m): it removes unused images once a week. The kubelet does that itself when
+  the disk is 85 % full.
+
 **KEDA on.**
 
 ```bash
