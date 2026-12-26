@@ -40,14 +40,14 @@ resource "azurerm_kubernetes_cluster" "rso" {
   support_plan        = "KubernetesOfficial"
 
   # Spelled out: azurerm 5.x defaults may differ from the hand-made cluster.
-  oidc_issuer_enabled               = true # true -> false forces a new cluster
-  workload_identity_enabled         = true
-  role_based_access_control_enabled = true # forces a new cluster when changed
+  oidc_issuer_enabled               = true  # true -> false forces a new cluster
+  workload_identity_enabled         = false # no Pod logs in to Azure; its webhook reserved 200m of the processor
+  role_based_access_control_enabled = true  # forces a new cluster when changed
   local_account_disabled            = false
   run_command_enabled               = true
   azure_policy_enabled              = false
   cost_analysis_enabled             = false
-  image_cleaner_enabled             = true
+  image_cleaner_enabled             = false # the kubelet clears old images when the disk fills up; reserved 100m
   image_cleaner_interval_hours      = 168
   automatic_upgrade_channel         = "patch"
   node_os_upgrade_channel           = "NodeImage"
