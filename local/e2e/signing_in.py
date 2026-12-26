@@ -51,11 +51,17 @@ def password_reset(report, _):
     link = mailed_link(person.email, before)
     page = elsewhere.open(link)
     need("the mailed link asks for a new password", list(page.forms) == [NEW_PASSWORD], page)
-    page = person.choose_password(page, elsewhere, others_out=True)
-    need("which ends in the web app", page.app, page)
+    other = Login(person.browser).page
+    check("and has signed the other browser out already", LOGIN in other.forms, other)
+    late = Browser(APP)
+    entered = person.enter(Login(late).page, late, forgotten)
+    need("until there is a new one, the old password still signs in", entered.app, entered)
+    page = person.choose_password(page, elsewhere)
+    need("the new one ends in the web app", page.app, page)
     check("in the same account", claims(login.token(page))["sub"] == person.id, page)
+    page = Login(late).page
+    check("and signs out whoever came in with the old one", LOGIN in page.forms, page)
     page = Login(person.browser).page
-    need("the other browser is signed out, as asked for on the form", LOGIN in page.forms, page)
     page = person.enter(page, password=forgotten)
     check("the old password is refused", LOGIN in page.forms and "Invalid username or password." in page.text, page)
     page = person.enter(page)

@@ -27,11 +27,11 @@ def platform_admin(report, cast):
     need("the new password ends the login, with nothing else asked", page.app, page)
     token = person.remember(login.token(page))
     says = claims(token)
-    check("the token names a platform admin", "platform-admin" in says["realm_access"]["roles"], says)
+    check("the token names a platform admin and no other role", says["realm_access"]["roles"] == ["platform-admin"], says)
     check(
         "with a verified address and in no organization", says["email_verified"] is True and not groups_in(token), says
     )
-    check("for the audience that the services expect", "chance" in says["aud"], says)
+    check("for the one audience that the services expect", says["aud"] == "chance", says)
     answer = ask("tenants", "GET", "/v1/tenants", token)
     check("the platform admin lists all organizations", answer.status == 200, answer)
     answer = ask("markets", "GET", "/v1/markets", token)

@@ -96,12 +96,9 @@ class Person:
         }
         return self.browser.submit(login.page, SIGN_UP, filled)
 
-    def choose_password(self, page, browser=None, others_out=False):
+    def choose_password(self, page, browser=None):
         self.password = f"Aa1-{secrets.token_urlsafe(15)}"
         filled = {"password-new": self.password, "password-confirm": self.password}
-        if others_out:
-            # "Sign out from other devices", which the page leaves unticked.
-            filled["logout-sessions"] = "on"
         return (browser or self.browser).submit(page, NEW_PASSWORD, filled)
 
     def sign_up(self):
