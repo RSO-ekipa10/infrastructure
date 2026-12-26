@@ -85,13 +85,14 @@ class Person:
     def sign_up_form(self):
         return Login(self.browser, prompt="create")
 
-    def send_sign_up(self, login):
-        """Sends the form; the answer is the page that waits for the mailed link."""
+    def send_sign_up(self, login, more=None):
+        """Sends the form, with more fields than it has when they are given; the answer waits for the mailed link."""
         filled = {
             "username": self.username,
             "email": self.email,
             "firstName": self.name.capitalize(),
             "lastName": "Test",
+            **(more or {}),
         }
         return self.browser.submit(login.page, SIGN_UP, filled)
 
@@ -154,8 +155,8 @@ def mailed_link(address, mails_before=0):
     return link[0]
 
 
-def admin(method, path, body=None):
-    """The Admin REST API of the realm, with the login of the server's own administrator."""
+def admin(method, path, body=None, realm="chance"):
+    """The Admin REST API of a realm, with the login of the server's own administrator."""
     login = {
         "grant_type": "password",
         "client_id": "admin-cli",
@@ -163,7 +164,7 @@ def admin(method, path, body=None):
         "password": stack.setting("keycloak", "KC_BOOTSTRAP_ADMIN_PASSWORD"),
     }
     token = call("POST", f"{KEYCLOAK}/realms/master/protocol/openid-connect/token", form=login).data["access_token"]
-    return call(method, f"{KEYCLOAK}/admin/realms/chance/{path}", body=body, token=token)
+    return call(method, f"{KEYCLOAK}/admin/realms/{realm}/{path}".rstrip("/"), body=body, token=token)
 
 
 def account(username):
