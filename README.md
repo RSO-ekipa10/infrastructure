@@ -24,10 +24,10 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
 | Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
+| Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted with `import` blocks, both with `prevent_destroy` | `envs/prod/cluster.tf` |
 
 | Not managed here | Why |
 |---|---|
-| Resource group `rso-rg` and cluster `rso-cluster` | Made by hand and only read for now. Adopting them is prepared in `envs/prod/imports.tf`. |
 | Starting and stopping the cluster | The workflow `cluster` of `deployments`. Terraform has no power-state setting, so a stopped cluster is no drift. |
 | The GitHub App that releases versions | Made by hand (GitHub has no API for it): installed on `deployments` only, one permission, "Contents: read and write". Only its two identifiers come here as variables; its key is the organization secret `RELEASE_APP_KEY`. |
 | The state storage (`rso-tfstate-rg`) | Made once by hand (bootstrap below) and protected by a `CanNotDelete` lock, so nothing in `envs/prod` can delete its own state. |
@@ -60,7 +60,8 @@ envs/prod/            root configuration for RSO-ekipa10 (prod is the only envir
   azure.tf            the deploy identity, its cluster roles, the subscription guard
   github.tf           organization variables and secrets, team access, the settings,
                       environment and rulesets of the managed repositories
-  imports.tf          disabled next step: adopt rso-rg and rso-cluster
+  cluster.tf          rso-rg and rso-cluster
+  imports.tf          takes the two into the state; goes once that is done
   outputs.tf          client ID, principal ID, expected OIDC subjects
 envs/test/            the same for the test organization tmp-tmppp: own state key, own identity,
                       reads rso-rg and rso-cluster only (see Test organization)
@@ -283,21 +284,33 @@ Decided in ADR-063: the node pool's autoscaler runs between one and two nodes, s
 exists only while Pods are Pending. KEDA scales audit, which reads events and should follow its
 backlog; the HorizontalPodAutoscaler stays for market-data only.
 
-The cluster is not adopted yet, so each change is one command, run by hand once and only after
-its cost was checked. Afterwards the adoption code (`envs/prod/imports.tf`) matches Azure.
-Stopping and starting the cluster keeps all of it.
+The pool's range, the autoscaler's settings and the network engine are in `envs/prod/cluster.tf`, so
+a change of them is a pull request and a plan. Stopping and starting the cluster keeps all of it.
 
-**The autoscaler's range.** The hand-made pool runs two to five nodes.
+They were set by hand before the adoption. A cluster made anew needs the same, in this order:
 
 ```bash
+az aks nodepool update --resource-group rso-rg --cluster-name rso-cluster --name agentpool --disable-cluster-autoscaler
+az aks nodepool scale --resource-group rso-rg --cluster-name rso-cluster --name agentpool --node-count 1
 az aks nodepool update --resource-group rso-rg --cluster-name rso-cluster --name agentpool \
-  --update-cluster-autoscaler --min-count 1 --max-count 2
-kubectl get nodes     # afterwards, read-only
+  --enable-cluster-autoscaler --min-count 1 --max-count 2
+az aks update --resource-group rso-rg --name rso-cluster --cluster-autoscaler-profile skip-nodes-with-system-pods=false
+az aks update --resource-group rso-rg --name rso-cluster --network-dataplane cilium --network-policy cilium
 ```
 
-Cost: less than before while one node is enough (one Standard_DS2_v2 instead of two). The second
-one costs about USD 0.14 an hour while it runs; the autoscaler removes it once it has not been
-needed for about ten minutes.
+- A lower minimum alone removes no node: the autoscaler leaves every node with a system Pod alone, and
+  each has some. So the pool goes to one node by hand, and the profile lifts that rule.
+- The network engine comes last, with one node: it sets the nodes up anew and takes one more for that
+  time, and the quota of 4 vCPU has room for two. Until then no NetworkPolicy was enforced at all.
+- `--network-dataplane cilium` alone is refused; it needs the policy engine named too.
+
+**What it does.** With every service but market-data and the monitoring, one node has 99 % of its CPU
+requested and 58 % of its memory, and part of the Pods wait. The second node was ready
+after about a minute and a half. So count on two nodes while the application is on: the CPU requests decide, not
+the memory (the services use 30 to 40 MiB each).
+
+Cost: about USD 0.14 an hour for each node (Standard_DS2_v2). The autoscaler removes the second one
+once it has not been needed for about ten minutes.
 
 **KEDA on.**
 
@@ -310,7 +323,7 @@ kubectl describe nodes | grep -A 12 'Allocated resources'
 The add-on has no charge of its own, but its Pods in `kube-system` reserve CPU and memory that
 cannot be changed. Read them right after (the two read-only commands) and decide: if the whole
 stack still fits one node, KEDA stays on and audit's prod values set `keda.enabled`; otherwise
-it is on only for the scaling demo. The numbers and the decision are recorded in audit's README.
+it is on only for the scaling demo. Terraform leaves the add-on alone (`ignore_changes`). The numbers and the decision are recorded in audit's README.
 
 **KEDA off.** In this order:
 
@@ -344,13 +357,13 @@ Where the numbers come from, with every service scaled to its maximum (ADR-063):
 | In `prod` | Pods | CPU requests | Memory requests | Memory limits |
 |---|---|---|---|---|
 | PostgreSQL | 1 | 100m | 384Mi | 768Mi |
-| NATS | 1 | 50m | 96Mi | 256Mi |
+| NATS with its exporter | 1 | 60m | 112Mi | 288Mi |
 | Keycloak | 1 | 250m | 768Mi | 1Gi |
 | tenants, payments, market-maker | 3 | 150m | 288Mi | 768Mi |
 | audit, markets, trading, two each | 6 | 300m | 576Mi | 1536Mi |
 | market-data, two | 2 | 100m | 256Mi | 768Mi |
 | payment-provider, web | 2 | 35m | 80Mi | 256Mi |
-| **Together** | **16** | **985m** | **2448Mi** | **5376Mi** |
+| **Together** | **16** | **995m** | **2464Mi** | **5408Mi** |
 | All rolling updates at once, a setup, a test and a backup Pod | +8 | +215m | +464Mi | +1280Mi |
 | **Quota** | **30** | **1500m** | **3584Mi** | **8Gi** |
 
@@ -385,7 +398,7 @@ container), so it never reads, locks or changes the state or the objects of `env
 | State key | `prod.terraform.tfstate` | `test.terraform.tfstate` |
 | Deploy identity | `rso-github-deploy`, for `deployments` only | `rso-github-deploy-test`, one federated credential for each of the same 14 repositories in tmp-tmppp (environment `production`) |
 | Role on `rso-cluster` | Cluster User | the same |
-| `rso-rg`, `rso-cluster` | read; adoption prepared in `imports.tf` | read only, never imported: one object, one state |
+| `rso-rg`, `rso-cluster` | managed in `cluster.tf` | read only, never imported: one object, one state |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | written | written: the test identity's client ID, the same tenant and subscription |
 | `DOCKERHUB_USERNAME` | set by hand first, adopted by Terraform | set by hand, like `PUBLIC_HOST`, `ACME_EMAIL` and the secrets (the repository script prints the commands) |
 | Team `devs` | made by hand, read; write access to the 17 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to the same 17 repositories |
@@ -576,19 +589,15 @@ time.
 | Managed identity, federated credential, custom role, role assignments, resource lock | free |
 | The cluster | by the hour while it is on; the workflow `cluster` of `deployments` turns it off four hours after a start and every night. What stays while it is off: its disks (about USD 2 a month) and perhaps its load balancer and public addresses, to be read from the bill |
 | GitHub variables, secrets, team access, environment, ruleset, secret scanning, push protection, Dependabot security updates (public repositories, GitHub Free) | free |
-| Running plan and apply | free; until the cluster is adopted the plan reads only the cluster's ID, which works while it is stopped |
+| Running plan and apply | free by themselves, but a plan that refreshes the cluster needs it running (`envs/prod/cluster.tf`) |
 | A second node ([Scaling the cluster](#scaling-the-cluster)) | about USD 0.14 an hour, only while the autoscaler keeps it |
 | The KEDA add-on | no charge of its own; its Pods take room on the node |
 
 ## Next steps
 
-- Adopt `rso-rg` and `rso-cluster` (`envs/prod/imports.tf`, needs the cluster running), and only
-  after the autoscaler command of [Scaling the cluster](#scaling-the-cluster), so the import plan
-  shows no `~` on the node counts. After that every plan refreshes the cluster, and the provider reads its user credential on each
-  refresh. If that read fails while the cluster is stopped (imports.tf point 1, to be confirmed
-  at the adoption), plan while it runs, or use `-refresh=false` only for changes that do not
-  touch `rso-rg` or `rso-cluster`; such a plan does not see drift. After the adoption the state
-  holds the cluster credential, so only the two members may read it.
+- Point `envs/prod/azure.tf` at the adopted cluster instead of the two data sources. The plan must show
+  no change; if it wants to replace the role assignments (the same ID spelled differently), the data
+  sources stay. `imports.tf` goes with it.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
 - A ruleset for this repository and `.github`, which deploy nothing and are not in
