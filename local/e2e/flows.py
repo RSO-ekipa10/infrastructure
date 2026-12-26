@@ -5,6 +5,7 @@ import sys
 import market
 import organization
 import signing_in
+import takeovers
 from cast import Cast
 from report import Report
 
@@ -14,6 +15,12 @@ STEPS = {
     "sign-up": (organization.sign_up, []),
     "google": (signing_in.google, []),
     "password-reset": (signing_in.password_reset, []),
+    "linking": (takeovers.linking, []),
+    "squatted-address": (takeovers.squatted_address, []),
+    "squatted-name": (takeovers.squatted_name, []),
+    "changed-address": (takeovers.changed_address, []),
+    "unproven-address": (takeovers.unproven_address, []),
+    "admin-address": (takeovers.admin_address, []),
     "organizations": (organization.organizations, ["sign-up"]),
     "deposits": (market.deposits, ["organizations"]),
     "trading": (market.trading, ["deposits"]),

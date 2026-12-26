@@ -1,0 +1,46 @@
+# Weekly pull requests, one per group. What no update here can see is in the README, "Tool versions".
+version: 2
+updates:
+  - package-ecosystem: terraform
+    directories:
+      - /envs/prod
+      - /envs/test
+      - /modules/github-oidc
+    schedule:
+      interval: weekly
+    groups:
+      providers:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Copies of versions that other repositories decide: merged once the version is there.
+  - package-ecosystem: docker-compose
+    directory: /local
+    schedule:
+      interval: weekly
+    groups:
+      local-stack:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /ansible
+    schedule:
+      interval: weekly
+    groups:
+      ansible:
+        patterns:
+          - "*"
+    ignore:
+      # From 2.22 on it needs a newer Python than Ubuntu 24.04 has.
+      - dependency-name: ansible-core
+        versions: [">=2.22"]

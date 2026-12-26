@@ -624,10 +624,11 @@ and pastes the summary into the pull request.
 
 ### Tool versions
 
-Dependabot can move only the providers (the lock file) and the pinned actions. It does not see
-the tool versions: Terraform (`TERRAFORM_VERSION` in `terraform.yml`, `required_version` in the
-`versions.tf` files), TFLint (`TFLINT_VERSION`), the TFLint azurerm ruleset (`.tflint.hcl`),
-Checkov (`CHECKOV_VERSION`) and kubeconform (`KUBECONFORM_IMAGE`, the same image as in the shared
+Dependabot proposes new versions of the providers (the lock files), the pinned actions, the images of
+`local/compose.yaml` and the two packages of `ansible/requirements.txt`, once a week and one pull
+request for each of these. It does not see the tool versions: Terraform (`TERRAFORM_VERSION` in
+`terraform.yml`, `required_version` in the `versions.tf` files), TFLint (`TFLINT_VERSION`), the
+TFLint azurerm ruleset (`.tflint.hcl`), Checkov (`CHECKOV_VERSION`) and kubeconform (`KUBECONFORM_IMAGE`, the same image as in the shared
 service pipeline). Bump them by hand, monthly: look up the latest release
 (`gh release view -R hashicorp/terraform`, `-R terraform-linters/tflint`,
 `-R terraform-linters/tflint-ruleset-azurerm`, `-R bridgecrewio/checkov`), change the line and
