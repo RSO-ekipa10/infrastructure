@@ -21,6 +21,8 @@ gateway are not part of it: the calls go to the ports of the services.
 |---|---|
 | `platform-admin` | The first login with the temporary password asks for a new one and nothing else; the token opens the list of organizations and no organization's data |
 | `sign-up` | A form without a password, one mail, the password behind its link, a verified address in the token; a wrong password is refused |
+| `google` | The login page offers Google and sends the browser there with this Keycloak's client; what a first login with Google would run |
+| `password-reset` | A mail for a forgotten password, a new one behind its link, the old one refused, other browsers signed out |
 | `organizations` | Ana creates one and is its admin; Keycloak gets it with its groups; Bor joins with an invite code that nobody can use twice; what a trader and somebody from outside may not do |
 | `deposits` | A payment on the provider's page, its webhook, the credits in trading; a declined payment; a request repeated with its key |
 | `trading` | A market from the draft to the first offers of the market maker; Bor buys and sells; market-data shows both trades over GraphQL |
@@ -46,7 +48,8 @@ gateway are not part of it: the calls go to the ports of the services.
 - **It has a compose project of its own,** `chance-e2e`, so the data of the development stack is safe. The ports are the
   same, though: the run stops before it starts anything when one of them is in use.
 - **Logs** are in `logs/`, one per service, and `compose.log` with those of the containers. They stay until the next run.
-- **It talks to this machine only.** Any other address, also in a redirect, ends the step.
+- **It talks to this machine only.** A redirect that leads elsewhere, as the one to Google does, is read and not followed;
+  a request to another address ends the step.
 - **Many runs on one stack** meet the limit of tenants, 20 new organizations an hour; two go with each. `run.sh down`
   resets it.
 

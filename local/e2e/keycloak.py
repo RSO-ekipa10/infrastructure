@@ -21,6 +21,7 @@ MAILPIT = "http://localhost:8025/api/v1"
 LOGIN = "kc-form-login"
 SIGN_UP = "kc-register-form"
 NEW_PASSWORD = "kc-passwd-update-form"  # hooks:allow the id of a form
+FORGOTTEN = "kc-reset-password-form"
 
 
 def claims(token):
@@ -94,11 +95,13 @@ class Person:
         }
         return self.browser.submit(login.page, SIGN_UP, filled)
 
-    def choose_password(self, page):
+    def choose_password(self, page, browser=None, others_out=False):
         self.password = f"Aa1-{secrets.token_urlsafe(15)}"
-        return self.browser.submit(
-            page, NEW_PASSWORD, {"password-new": self.password, "password-confirm": self.password}
-        )
+        filled = {"password-new": self.password, "password-confirm": self.password}
+        if others_out:
+            # "Sign out from other devices", which the page leaves unticked.
+            filled["logout-sessions"] = "on"
+        return (browser or self.browser).submit(page, NEW_PASSWORD, filled)
 
     def sign_up(self):
         """All of it: the form, the link from the mail and the password."""
@@ -126,6 +129,12 @@ class Person:
         return self.remember(login.token(page), organization)
 
 
+def ask_for_reset(browser, page, name):
+    """Asks for the mail on a page with "Forgot Password?". Keycloak sends an account one in half a minute at most."""
+    page = browser.open(page.link("/login-actions/reset-credentials"))
+    return browser.submit(page, FORGOTTEN, {"username": name})
+
+
 def mails_to(address):
     """The mails to an address, newest first."""
     return call("GET", f"{MAILPIT}/search?{urlencode({'query': f'to:"{address}"'})}").get("messages") or []
@@ -135,12 +144,13 @@ def mail_text(mail):
     return call("GET", f"{MAILPIT}/message/{mail['ID']}").get("Text")
 
 
-def mailed_link(address):
-    """The link in the newest mail to an address, once there is one."""
-    mails = wait_until(lambda: mails_to(address), bool)
-    link = re.search(r"http\S+/login-actions/action-token\?\S+", mail_text(mails[0])) if mails else None
+def mailed_link(address, mails_before=0):
+    """The link in the newest mail to an address, once there are more mails than before."""
+    mails = wait_until(lambda: mails_to(address), lambda found: len(found) > mails_before)
+    new = mail_text(mails[0]) if len(mails) > mails_before else ""
+    link = re.search(r"http\S+/login-actions/action-token\?\S+", new)
     if not link:
-        raise RuntimeError(f"no mail with a link to {address}")
+        raise RuntimeError(f"no new mail with a link to {address}")
     return link[0]
 
 
