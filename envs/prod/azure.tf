@@ -102,6 +102,11 @@ module "deploy_identity" {
       scope   = local.rso_cluster_id
       role_id = azurerm_role_definition.cluster_power.role_definition_resource_id
     }
+    # Brings new code to this one function app and may change its settings; no other app, no storage.
+    audit_export = {
+      scope = azurerm_function_app_flex_consumption.audit_export.id
+      role  = "Website Contributor"
+    }
   }
 
   tags = {
