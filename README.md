@@ -1,11 +1,13 @@
 # infrastructure
 
-Terraform for **Chance**. One root configuration (`envs/prod`) manages two things:
+Terraform for **Chance**. One root configuration (`envs/prod`) manages three things:
 
 1. **Azure**: the identity that the workflows of the repository `deployments` log in as (OIDC, no
    stored secret) and its two roles on the AKS cluster: read it from inside, and start and stop it.
    No service repository logs in to Azure: Argo CD in the cluster fetches new versions itself.
-2. **GitHub organization settings** (`RSO-ekipa10`): the Actions variables and secrets for the
+2. **Azure Functions**: the app of the audit export, the one part that runs outside the cluster
+   ([The audit export](#the-audit-export)).
+3. **GitHub organization settings** (`RSO-ekipa10`): the Actions variables and secrets for the
    Azure login, the team's write access to the repositories, and the settings, `production`
    environment and branch ruleset of the service repositories.
    Settings change through reviewed pull requests instead of clicks on settings pages.
@@ -20,6 +22,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | User-assigned managed identity `rso-github-deploy` in `rso-rg`, with one federated credential, for the environment `production` of `deployments` | `modules/github-oidc`, `envs/prod/azure.tf` |
 | Role "Azure Kubernetes Service Cluster User Role" on `rso-cluster` for that identity | `envs/prod/azure.tf` |
 | Custom role "RSO-ekipa10 cluster start and stop" (two actions, assignable in `rso-rg` only) and its assignment on `rso-cluster` to that identity | `envs/prod/azure.tf` |
+| The function app `chance-audit-export` with its plan, storage account, identity and logs, in a group of its own, `rso-functions-rg`; and the role "Website Contributor" on that app for `rso-github-deploy` | `envs/prod/functions.tf`, `envs/prod/azure.tf` |
 | Organization variables `AZURE_CLIENT_ID` (visible to `deployments`), `DOCKERHUB_USERNAME` and `RELEASE_APP_CLIENT_ID` (visible to all repositories; set by hand before the pipelines need them and adopted with `import` blocks) | `envs/prod/github.tf` |
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
 | Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
@@ -61,6 +64,7 @@ envs/prod/            root configuration for RSO-ekipa10 (prod is the only envir
   github.tf           organization variables and secrets, team access, the settings,
                       environment and rulesets of the managed repositories
   cluster.tf          rso-rg and rso-cluster
+  functions.tf        the function app of the audit export, all in rso-functions-rg
   outputs.tf          client ID, principal ID, expected OIDC subjects
 envs/test/            the same for the test organization tmp-tmppp: own state key, own identity,
                       reads rso-rg and rso-cluster only (see Test organization)
@@ -343,6 +347,29 @@ upgrade fails.
 
 KEDA reads the consumers' lag from the broker's monitoring port 8222, so the broker's
 NetworkPolicy has to admit `kube-system` there.
+
+## The audit export
+
+The export of the audit log is a function on the plan Flex Consumption (ADR-038): it is used now and
+then, only reads, and costs something only while it runs, so it needs no room in the cluster.
+`envs/prod/functions.tf` makes the empty app. Its code comes from the repository `audit-export`
+through the workflow `function` of `deployments`.
+
+- **No secret.** The function reads the log through the public gateway with the token of the admin
+  who asks. Its package and the host's notes are in a storage account without keys, which only the
+  app's own identity may read; the logs take that identity too. A new version comes with the login of
+  `deployments`; publishing passwords are off.
+- **What it costs.** The time an export takes, and nothing in between. The logs stop at 0.15 GB a day,
+  less than what is free in a month. `maximum_instance_count` is the ceiling for a flood of requests.
+- **Capacity** (`local.audit_export`): instances of 2 GB, eight exports at once on each, five instances
+  at most. An export holds its file in memory, and the function itself refuses more than ten at once.
+- **Before the first apply**, once, by the subscription owner, since Terraform registers no resource
+  providers:
+  ```bash
+  for p in Microsoft.Web Microsoft.App Microsoft.Insights Microsoft.OperationalInsights; do az provider register --namespace "$p" --wait; done
+  ```
+- **All of it away:** take `functions.tf` and the role in `azure.tf` out, plan, apply. Nothing in the
+  cluster depends on it; the page offers no export once `deployments` no longer names its address.
 
 ## Limits of the prod namespace
 
