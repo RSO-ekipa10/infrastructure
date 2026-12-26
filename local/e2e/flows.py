@@ -4,6 +4,7 @@ import sys
 
 import market
 import organization
+import signing_in
 from cast import Cast
 from report import Report
 
@@ -11,6 +12,8 @@ from report import Report
 STEPS = {
     "platform-admin": (organization.platform_admin, []),
     "sign-up": (organization.sign_up, []),
+    "google": (signing_in.google, []),
+    "password-reset": (signing_in.password_reset, []),
     "organizations": (organization.organizations, ["sign-up"]),
     "deposits": (market.deposits, ["organizations"]),
     "trading": (market.trading, ["deposits"]),

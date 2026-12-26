@@ -64,12 +64,12 @@ def call(method, url, body=None, form=None, token=None, headers=None):
 
 
 class Page(HTMLParser):
-    """What somebody sees of a page: its text and its forms. `app` is the web app's address, when it led there."""
+    """What somebody sees of a page: text, links and forms. `app` is the web app's address, when it led there."""
 
     def __init__(self, url, status=200, body="", app=None):
         super().__init__()
         self.url, self.status, self.app = url, status, app
-        self.forms, self._words, self._open = {}, [], None
+        self.forms, self.links, self._words, self._open = {}, [], [], None
         self.feed(body)
         self.text = " ".join(self._words)
 
@@ -78,6 +78,8 @@ class Page(HTMLParser):
         if tag == "form":
             self._open = {"action": has.get("action"), "fields": {}}
             self.forms[has.get("id") or f"form {len(self.forms) + 1}"] = self._open
+        elif tag == "a" and has.get("href"):
+            self.links.append(urljoin(self.url, has["href"]))
         elif tag == "input" and self._open is not None and has.get("name"):
             if has.get("type") != "submit" and (has.get("type") != "checkbox" or "checked" in has):
                 self._open["fields"][has["name"]] = has.get("value") or ""
@@ -90,12 +92,16 @@ class Page(HTMLParser):
         if self.lasttag not in ("script", "style") and data.strip():
             self._words.append(data.strip())
 
+    def link(self, part):
+        """The first link whose address has this in it, or None."""
+        return next((link for link in self.links if part in link), None)
+
     def __str__(self):
         return self.app or f"{self.status} {self.url.split('?')[0]}, forms {list(self.forms)}: {self.text[:500]}"
 
 
 class Browser:
-    """One person's browser: cookies by name and path, redirects followed until a page or the web app's address."""
+    """One person's browser: cookies by name and path, redirects followed on this machine and up to the web app."""
 
     def __init__(self, app):
         self.app, self.cookies = app, {}
@@ -128,6 +134,8 @@ class Browser:
             url, form = urljoin(url, answered["Location"]), None
             if url.startswith(self.app):
                 return Page(url, status, app=url)
+            if urlsplit(url).hostname not in LOCAL:
+                return Page(url, status)
         raise RuntimeError(f"too many redirects, the last one to {url}")
 
     def submit(self, page, form, filled):
