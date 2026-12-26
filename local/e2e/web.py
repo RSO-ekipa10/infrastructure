@@ -81,8 +81,9 @@ class Page(HTMLParser):
         elif tag == "a" and has.get("href"):
             self.links.append(urljoin(self.url, has["href"]))
         elif tag == "input" and self._open is not None and has.get("name"):
-            if has.get("type") != "submit" and (has.get("type") != "checkbox" or "checked" in has):
-                self._open["fields"][has["name"]] = has.get("value") or ""
+            box = has.get("type") == "checkbox"
+            if has.get("type") != "submit" and (not box or "checked" in has):
+                self._open["fields"][has["name"]] = has.get("value") or ("on" if box else "")
 
     def handle_endtag(self, tag):
         if tag == "form":

@@ -26,7 +26,7 @@ def _stand_in():
     # The browser reaches the provider at the published port, Keycloak itself inside its container.
     outside, inside = f"{KEYCLOAK}/realms/{STAND_IN}", f"http://localhost:8080/realms/{STAND_IN}"
     config = {
-        **{name: google["config"][name] for name in ("syncMode", "defaultScope")},
+        **google["config"],
         "clientId": "chance",
         "clientSecret": secret,
         "issuer": outside,
@@ -208,7 +208,8 @@ def changed_address(report, _):
     check("an address added to that form changes nothing", address() == mallory["email"], address())
     names = {"username": mallory["preferred_username"], "firstName": "Mallory", "lastName": "Test"}
     answer = call("POST", f"{REALM}/account", body={**names, "email": victim.email}, token=token)
-    check("the account's own API refuses it", answer.status == 400 and address() == mallory["email"], answer)
+    refused = answer.status == 401 and address() == mallory["email"]
+    check("the account's own API does not take the web app's token", refused, answer)
     page = Login(browser, kc_action="UPDATE_EMAIL").page
     [form] = page.forms
     browser.submit(page, form, {"email": victim.email})
@@ -222,25 +223,21 @@ def changed_address(report, _):
 
 def unproven_address(report, _):
     """The provider does not vouch for the address."""
-    check, need = report.check, report.need
-    browser, address = Browser(APP), f"rok-{stack.RUN}@example.com"
-    _, page = ProviderAccount("rok-there", address, proven=False).enter(browser)
-    check(
-        "nobody is signed in with an address that is not confirmed", not page.app and signed_in(browser) is None, page
-    )
-
-    owner, browser = Person("sara"), Browser(APP)
+    check, later, owner = report.check, Person("rok"), Person("sara")
     owner.sign_up()
-    _, page = ProviderAccount("sara-there", owner.email, proven=False).enter(browser)
-    page = to_the_password(report, browser, page)
-    ask_for_reset(browser, page, owner.username)
-    # The owner gets a mail out of nowhere and does what it says, in a browser of their own.
-    own = Browser(APP)
-    page = own.open(mailed_link(owner.email, 1))
-    need("a reset asked for there reaches the owner", list(page.forms) == [NEW_PASSWORD], page)
-    owner.choose_password(page, own)
-    check("and links nothing when the owner follows it", links_of(owner.id) == [], links_of(owner.id))
-    check("nor lets the other browser in", signed_in(browser) is None)
+    pages = []
+    for person, whose in ((later, "that is free here"), (owner, "of an account")):
+        browser, before = Browser(APP), len(mails_to(person.email))
+        _, page = ProviderAccount(f"{person.name}-there", person.email, proven=False).enter(browser)
+        pages.append(page.text)
+        refused = not page.app and not page.forms and signed_in(browser) is None
+        check(f"a login with an address {whose} but not confirmed there ends in nothing", refused, page)
+        check("and sends no mail", len(mails_to(person.email)) == before)
+    check("the page does not tell which of the two has an account", pages[0] == pages[1], "\n".join(pages))
+    check("the account of the second has no link", links_of(owner.id) == [], links_of(owner.id))
+    later.sign_up()
+    has = account(later.username)
+    check("the owner of the first signs up with it", has["emailVerified"] is True and links_of(has["id"]) == [], has)
 
 
 def admin_address(report, cast):
