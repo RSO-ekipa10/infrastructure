@@ -19,6 +19,18 @@ resource "azurerm_resource_group" "rso" {
 }
 
 resource "azurerm_kubernetes_cluster" "rso" {
+  #checkov:skip=CKV_AZURE_4: logs belong into Loki inside the cluster; Azure Monitor is paid by the gigabyte
+  #checkov:skip=CKV_AZURE_6: our own addresses change and the runners of GitHub need the API; it still takes a credential
+  #checkov:skip=CKV_AZURE_115: a private API would shut out GitHub's runners and us, and means a new cluster
+  #checkov:skip=CKV_AZURE_116: the policy add-on reserves room that one small node does not have; the charts are checked in their pipelines
+  #checkov:skip=CKV_AZURE_117: Azure encrypts the disks with its own keys, which is enough for test data
+  #checkov:skip=CKV_AZURE_141: without Entra integration the local account is the only way in
+  #checkov:skip=CKV_AZURE_170: the paid tier costs USD 73 a month for an uptime promise, and the cluster is off most of the time
+  #checkov:skip=CKV_AZURE_172: there is no Secrets Store driver; the Secrets come from the workflow of deployments
+  #checkov:skip=CKV_AZURE_226: this size has room for 86 GiB of ephemeral disk, less than the 128 the nodes have
+  #checkov:skip=CKV_AZURE_227: encryption at the host needs new nodes; test data only
+  #checkov:skip=CKV_AZURE_232: one pool with one node, so the services run beside the system Pods
+
   name                = "rso-cluster"
   location            = azurerm_resource_group.rso.location
   resource_group_name = azurerm_resource_group.rso.name
