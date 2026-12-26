@@ -1,0 +1,3 @@
+# What the end-to-end run changes in ../compose.yaml. A project of its own, so that its "down -v" never takes the data
+# of the stack somebody develops on.
+name: chance-e2e

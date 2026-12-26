@@ -72,6 +72,7 @@ modules/github-oidc/  reusable: identity, one federated credential per repositor
   tests/              terraform test with a mock provider (plan only, no Azure access)
 cluster/              prod-limits.yaml: ResourceQuota and LimitRange of the namespace prod
 local/                what the services need on a development machine, and how to run them there
+  e2e/                all services together, checked from the sign-up on
 ansible/              playbook that installs the project's command-line tools on that machine
 .tflint.hcl           TFLint with the azurerm ruleset
 ```
@@ -83,6 +84,8 @@ Neither folder touches Azure, GitHub or the cluster.
 - [`local/`](local/README.md): `docker compose up -d --wait --build` starts what the services depend on (PostgreSQL
   with a database and a login for each, NATS with JetStream, Keycloak with the realm of `identity`, a mail catcher,
   the mock payment provider), and one service or all seven run natively against it.
+- [`local/e2e/`](local/e2e/README.md): `run.sh all` does that with all seven, goes through the main flows as people
+  would, prints each check as PASS or FAIL and removes everything again.
 - [`ansible/`](ansible/README.md): a playbook that installs the project's command-line tools on this machine at one
   set of versions. A dry run shows first what it would change.
 

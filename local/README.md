@@ -66,7 +66,8 @@ the machine, unlike the containers: on a network you do not trust, close these p
 
 ### Several services
 
-Each in a terminal of its own; the order does not matter, except that `tenants` has to run for a new organization to
+[`e2e/run.sh`](e2e/README.md) starts all seven with this stack, checks them and removes everything again. By hand, each
+runs in a terminal of its own; the order does not matter, except that `tenants` has to run for a new organization to
 reach the others. They create its schema when they read `TenantCreated` from NATS and answer `503 tenant_not_ready` until
 then.
 
