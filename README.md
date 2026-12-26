@@ -24,7 +24,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
 | Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
-| Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted with `import` blocks, both with `prevent_destroy` | `envs/prod/cluster.tf` |
+| Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted on 26 December 2026 without a change, both with `prevent_destroy` | `envs/prod/cluster.tf` |
 
 | Not managed here | Why |
 |---|---|
@@ -61,7 +61,6 @@ envs/prod/            root configuration for RSO-ekipa10 (prod is the only envir
   github.tf           organization variables and secrets, team access, the settings,
                       environment and rulesets of the managed repositories
   cluster.tf          rso-rg and rso-cluster
-  imports.tf          takes the two into the state; goes once that is done
   outputs.tf          client ID, principal ID, expected OIDC subjects
 envs/test/            the same for the test organization tmp-tmppp: own state key, own identity,
                       reads rso-rg and rso-cluster only (see Test organization)
@@ -606,7 +605,7 @@ time.
 
 - Point `envs/prod/azure.tf` at the adopted cluster instead of the two data sources. The plan must show
   no change; if it wants to replace the role assignments (the same ID spelled differently), the data
-  sources stay. `imports.tf` goes with it.
+  sources stay.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
 - A ruleset for this repository and `.github`, which deploy nothing and are not in

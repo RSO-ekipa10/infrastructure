@@ -1,4 +1,4 @@
-# The cluster and its resource group, made by hand and adopted (imports.tf). Every value is Azure's
+# The cluster and its resource group, made by hand and adopted with import blocks. Every value was Azure's
 # own, so a "~" on either of them in a plan is a change somebody made elsewhere. STOP on "must be
 # replaced", "forces replacement", "-/+" or "destroy": that deletes the cluster and all that is on it.
 #
@@ -69,8 +69,7 @@ resource "azurerm_kubernetes_cluster" "rso" {
     scale_down_mode              = "Delete"
     node_public_ip_enabled       = false
     only_critical_addons_enabled = false
-    # No temporary_name_for_rotation during the import: it is Terraform-only and would turn the
-    # import into an update. It comes with the change that rotates the nodes.
+    # No temporary_name_for_rotation yet: it comes with the change that rotates the nodes.
 
     upgrade_settings {
       max_surge = "10%"
