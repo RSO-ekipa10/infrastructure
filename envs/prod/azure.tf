@@ -1,8 +1,7 @@
 # Azure: the identity the jobs of the repository deployments log in as. Argo CD in the cluster brings
 # in new versions of the services by itself, so no service repository logs in to Azure.
 #
-# rso-rg and rso-cluster were made by hand and are only READ here (data sources); adopting them
-# is prepared in imports.tf.
+# rso-rg and rso-cluster are managed in cluster.tf; here they are only read (data sources).
 
 locals {
   # Repository whose jobs log in to Azure => GitHub environment of those jobs. It must exist on

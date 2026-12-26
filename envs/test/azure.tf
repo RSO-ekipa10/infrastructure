@@ -1,7 +1,7 @@
 # Azure for the TEST organization: a second deploy identity next to the one of envs/prod.
 #
 # rso-rg and rso-cluster are only READ here and never imported: an Azure object belongs to at
-# most one state, and their adoption belongs to envs/prod (envs/prod/imports.tf). The identity
+# most one state, and their adoption belongs to envs/prod (envs/prod/cluster.tf). The identity
 # below sits in rso-rg but is its own object with its own name, so the two states never manage
 # the same thing.
 
