@@ -71,8 +71,20 @@ envs/test/            the same for the test organization tmp-tmppp: own state ke
 modules/github-oidc/  reusable: identity, one federated credential per repository, roles
   tests/              terraform test with a mock provider (plan only, no Azure access)
 cluster/              prod-limits.yaml: ResourceQuota and LimitRange of the namespace prod
+local/                what the services need on a development machine, and how to run them there
+ansible/              playbook that installs the project's command-line tools on that machine
 .tflint.hcl           TFLint with the azurerm ruleset
 ```
+
+## Local development
+
+Neither folder touches Azure, GitHub or the cluster.
+
+- [`local/`](local/README.md): `docker compose up -d --wait --build` starts what the services depend on (PostgreSQL
+  with a database and a login for each, NATS with JetStream, Keycloak with the realm of `identity`, a mail catcher,
+  the mock payment provider), and one service or all seven run natively against it.
+- [`ansible/`](ansible/README.md): a playbook that installs the project's command-line tools on this machine at one
+  set of versions. A dry run shows first what it would change.
 
 ## OIDC subject
 
@@ -97,7 +109,8 @@ log with that output.
 
 ## Prerequisites
 
-Terraform 1.17.x, Azure CLI, GitHub CLI.
+Terraform 1.17.x, Azure CLI, GitHub CLI. The playbook in [`ansible/`](ansible/README.md) installs the
+first two.
 
 Your Azure account needs Owner on the subscription, or at least on `rso-rg` (Contributor plus
 User Access Administrator or Role Based Access Control Administrator works too): Terraform
@@ -619,6 +632,11 @@ let the pull request's `terraform` check pass. Pull the matching local Docker im
 (`hashicorp/terraform:<version>`, `ghcr.io/terraform-linters/tflint:<version>`) at the same
 time.
 
+Two files repeat versions that are decided elsewhere and change there first: `local/compose.yaml`
+(PostgreSQL from `database`, NATS from `broker`, Mailpit from `identity`) and
+`ansible/vars/versions.yml` (Terraform and kubeconform from here, Helm from the shared service
+pipeline, Node.js from the services).
+
 ## Costs
 
 | Item | Cost |
@@ -638,5 +656,5 @@ time.
   sources stay.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
-- A ruleset for this repository and `.github`, which deploy nothing and are not in
-  `local.deploy_repositories`.
+- A ruleset for this repository and `.github`, which release nothing and are not in
+  `local.managed_repositories`.

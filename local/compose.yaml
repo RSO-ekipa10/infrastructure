@@ -1,0 +1,159 @@
+# What the services of Chance need on a development machine: PostgreSQL, NATS, Keycloak, a mail catcher and the mock
+# payment provider. The services run natively against it (README.md).
+#
+#   docker compose up -d --wait --build            everything
+#   docker compose up -d --wait postgres nats      only these two
+#   docker compose down                            stop, the data stays
+#   docker compose down -v                         stop and delete the data
+#
+# Only one stack at a time: the compose files of the services publish the same ports. Every port is bound to 127.0.0.1.
+# All passwords, keys and secrets here are for local development; the real ones are in the Secrets of the cluster.
+name: chance-local
+
+services:
+  # One server with a database and a login role per service, like the one of the cluster (repository database).
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres-local # hooks:allow local development only
+    volumes:
+      # The image keeps the data in a folder per major version below this one.
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # Over TCP: while the init script runs the server listens on its socket only, and the databases are not there yet.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Version and flags as in the repository broker. The services make their streams themselves.
+  nats:
+    image: nats:2.15.2-alpine
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
+    volumes:
+      - nats-data:/data
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-server-only=true"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # The image of the repository identity, as in the cluster: Keycloak with the realm chance, its login flows and its
+  # theme. The realm is imported into an empty database only, so a changed realm file needs "down -v".
+  # Realm http://localhost:8081/realms/chance, admin console http://localhost:8081/admin.
+  keycloak:
+    build: ${REPOS_DIR:-../..}/identity
+    image: chance-identity:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak # hooks:allow local development only
+      # Also the issuer of every token, and what the services expect with APP_ENV=local.
+      KC_HOSTNAME: http://localhost:8081
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-local-only # hooks:allow local development only
+      CHANCE_WEB_URL: http://localhost:5173
+      # The same values as in env.sh.
+      TENANTS_CLIENT_SECRET: tenants-local-secret # hooks:allow local development only
+      TENANTS_MARKETS_CLIENT_SECRET: tenants-markets-local-secret # hooks:allow local development only
+      PAYMENTS_CLIENT_SECRET: payments-local-secret # hooks:allow local development only
+      MARKETS_CLIENT_SECRET: markets-local-secret # hooks:allow local development only
+      MARKET_MAKER_CLIENT_SECRET: market-maker-local-secret # hooks:allow local development only
+      PLATFORM_ADMIN_USERNAME: platform-admin
+      PLATFORM_ADMIN_PASSWORD: platform-admin-local # hooks:allow local development only
+      PLATFORM_ADMIN_EMAIL: platform-admin@chance.localhost # hooks:allow local development only
+      # Mails go to the catcher below, without TLS or a login. The image wants the login set all the same.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@chance.localhost
+      SMTP_SSL: "false"
+      SMTP_STARTTLS: "false"
+      SMTP_AUTH: "false"
+      SMTP_USER: mailpit-local # hooks:allow local development only
+      SMTP_PASSWORD: mailpit-local-unused # hooks:allow local development only
+      # No real OAuth client: the Google link shows on the login page and Google refuses it (README.md, "Signing in").
+      GOOGLE_CLIENT_ID: chance-local-placeholder.apps.googleusercontent.com # hooks:allow local development only
+      GOOGLE_CLIENT_SECRET: google-local-placeholder-not-a-secret # hooks:allow local development only
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Where Keycloak keeps the compressed files of the theme.
+      - /opt/keycloak/data/tmp:uid=1000,gid=0,mode=0770
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:9001:9000"
+    healthcheck:
+      # No curl in the image: bash asks the management port itself. Ready means the realm is imported.
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3
+          read -r _ status _ <&3 && [ "$$status" = 200 ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Keeps every mail that Keycloak sends and shows it on http://localhost:8025; none leaves the machine. The pin is
+  # the one of the repository identity.
+  mailpit:
+    image: axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # Payment pages on http://localhost:8082. The webhooks go to a payments service that runs on this machine, on its port
+  # of env.sh; PAYMENTS_WEBHOOK_URL=http://host.docker.internal:<port>/v1/webhooks/payment-provider for another one.
+  payment-provider:
+    build: ${REPOS_DIR:-../..}/payment-provider
+    image: chance-payment-provider:local
+    environment:
+      APP_ENV: local
+      # The same values as in env.sh.
+      PROVIDER_API_KEY: provider-local-api-key # hooks:allow local development only
+      WEBHOOK_SECRET: provider-local-webhook-secret # hooks:allow local development only
+      WEBHOOK_URL: ${PAYMENTS_WEBHOOK_URL:-http://host.docker.internal:8102/v1/webhooks/payment-provider}
+      PUBLIC_BASE_URL: http://localhost:8082
+    extra_hosts:
+      # On Linux too: this machine as the container sees it.
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:8082:8080"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - 'fetch("http://127.0.0.1:8080/health/ready").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  nats-data:

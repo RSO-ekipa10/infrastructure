@@ -1,0 +1,34 @@
+---
+# What is on the PATH now. It only reads, so a dry run does it too, and it only reports: a machine with other versions
+# is no error.
+- name: Ask every tool for its version
+  ansible.builtin.command:
+    argv: "{{ item.show }}"
+  loop: "{{ tools + apt_tools }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: answers
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  environment:
+    CHECKPOINT_DISABLE: "1" # terraform would ask HashiCorp for news
+  vars:
+    apt_tools:
+      - {name: docker, show: [docker, --version]}
+      - {name: docker compose, show: [docker, compose, version]}
+      - {name: azure cli, show: [az, version, --query, '"azure-cli"', --output, tsv]}
+
+- name: Report
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'not installed' if answer.rc != 0
+      else found if wanted is none or wanted in found
+      else found ~ ', the playbook has ' ~ wanted ~ ' (another one earlier on the PATH?)' }}
+  loop: "{{ answers.results }}"
+  loop_control:
+    loop_var: answer
+    label: "{{ answer.item.name }}"
+  vars:
+    found: "{{ answer.stdout_lines | default([]) | first | default('') }}"
+    wanted: "{{ versions[answer.item.name] | default(none) }}"
