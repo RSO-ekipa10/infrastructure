@@ -639,7 +639,9 @@ time.
 Two files repeat versions that are decided elsewhere and change there first: `local/compose.yaml`
 (PostgreSQL from `database`, NATS from `broker`, Mailpit from `identity`) and
 `ansible/vars/versions.yml` (Terraform and kubeconform from here, Helm from the shared service
-pipeline, Node.js from the services).
+pipeline, Node.js from the services). A pull request for `local/compose.yaml` therefore waits until
+the other repository has the version. The next major version of PostgreSQL is not proposed at all: its
+data has to be moved with a dump and a restore, so `database` begins.
 
 ## Costs
 
