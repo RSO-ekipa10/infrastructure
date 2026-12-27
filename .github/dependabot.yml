@@ -31,6 +31,10 @@ updates:
       local-stack:
         patterns:
           - "*"
+    ignore:
+      # The data of another major version needs a dump and a restore first, in the cluster too.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directory: /ansible
