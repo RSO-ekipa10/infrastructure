@@ -75,6 +75,18 @@ The web app (`npm run dev` in `../../web`) sends `/v1` and `/checkout` to one ad
 cluster has no counterpart here, so the pages of one service at a time work:
 `GATEWAY_URL=http://localhost:8101 npm run dev` for tenants.
 
+## In the editor
+
+Any editor that knows TypeScript will do. For Visual Studio Code, with the folder of all the repositories open:
+
+- **ESLint** (`dbaeumer.vscode-eslint`) underlines what `npm run lint` would refuse, an import against the direction of
+  the layers too. Each repository has rules of its own, so the settings need
+  `"eslint.workingDirectories": [{ "mode": "auto" }]`.
+- **TypeScript:** *TypeScript: Select TypeScript Version*, then *Use Workspace Version*, or the editor may complain about
+  other things than `npm run typecheck`.
+- **Breakpoints:** start the service in a *JavaScript Debug Terminal*, with the same commands as above. The build writes
+  source maps, so a breakpoint in `src/` holds. A single test stops at one too: `npx vitest run tests/<file>`.
+
 ## Signing in
 
 - **A new account:** *Register* on the login page. The mail with the link is in Mailpit, and the link asks for the
