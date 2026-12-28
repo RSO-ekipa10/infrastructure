@@ -4,7 +4,9 @@ import functools
 import json
 import os
 import secrets
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 from web import call
@@ -22,16 +24,38 @@ METRICS = {name: f"http://localhost:{9101 + n}/metrics" for n, name in enumerate
 PROVIDER = "http://localhost:8082"
 
 
-@functools.cache
-def _compose():
+def compose(*arguments):
+    """Runs a command of docker compose on the stack; what it printed."""
     files = ("-f", HERE.parent / "compose.yaml", "-f", HERE / "compose.override.yaml")
-    command = ["docker", "compose", *files, "config", "--format", "json"]
-    return json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)["services"]
+    return subprocess.run(["docker", "compose", *files, *arguments], capture_output=True, text=True, check=True).stdout
+
+
+@functools.cache
+def _containers():
+    return json.loads(compose("config", "--format", "json"))["services"]
 
 
 def setting(service, name):
     """A value of a container, from the compose files: the only place with local logins."""
-    return _compose()[service]["environment"][name]
+    return _containers()[service]["environment"][name]
+
+
+def sql(database, query):
+    """What the superuser reads in a service's database, one string per line."""
+    return compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", database, "-XAt", "-c", query).splitlines()
+
+
+def end_process(pid_file, how, seconds):
+    """Sends a signal to a service that run.sh has started, and waits for its end; False when that takes too long."""
+    pid = int(pid_file.read_text())
+    os.kill(pid, how)
+    until = time.monotonic() + seconds
+    while Path(f"/proc/{pid}").exists():
+        if time.monotonic() > until:
+            os.kill(pid, signal.SIGKILL)
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def ask(service, method, path, token=None, body=None, key=None):
