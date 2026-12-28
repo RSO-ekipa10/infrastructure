@@ -430,20 +430,23 @@ Where the numbers come from, with every service scaled to its maximum (ADR-063):
 
 | In `prod` | Pods | CPU requests | Memory requests | Memory limits |
 |---|---|---|---|---|
-| PostgreSQL | 1 | 100m | 384Mi | 768Mi |
+| PostgreSQL | 1 | 50m | 384Mi | 768Mi |
 | NATS with its exporter | 1 | 60m | 112Mi | 288Mi |
-| Keycloak | 1 | 250m | 768Mi | 1Gi |
-| tenants, payments, market-maker | 3 | 150m | 288Mi | 768Mi |
-| audit, markets, trading, two each | 6 | 300m | 576Mi | 1536Mi |
-| market-data, two | 2 | 100m | 256Mi | 768Mi |
+| Keycloak | 1 | 100m | 768Mi | 1Gi |
+| tenants, payments, market-maker | 3 | 75m | 288Mi | 768Mi |
+| audit, markets, trading, two each | 6 | 150m | 576Mi | 1536Mi |
+| market-data, two | 2 | 50m | 256Mi | 768Mi |
 | payment-provider, web | 2 | 35m | 80Mi | 256Mi |
-| **Together** | **16** | **995m** | **2464Mi** | **5408Mi** |
-| All rolling updates at once, a setup, a test and a backup Pod | +8 | +215m | +464Mi | +1280Mi |
-| **Quota** | **30** | **1500m** | **3584Mi** | **8Gi** |
+| **Together** | **16** | **520m** | **2464Mi** | **5408Mi** |
+| Canaries of tenants, payments, audit and web, each with its judge | +4 | +125m | +368Mi | +960Mi |
+| The rolling updates after them | +4 | +85m | +304Mi | +832Mi |
+| Twelve smoke tests, the setup and the backup of the database | +14 | +140m | +288Mi | +640Mi |
+| **At the worst moment of a start that brings new versions of everything** | **38** | **870m** | **3424Mi** | **7840Mi** |
+| **Quota** | **40** | **1500m** | **3584Mi** | **8Gi** |
 
 A Pod over the quota is not created: its Deployment says so (`kubectl describe replicaset -n prod`,
 "exceeded quota") and the version is taken back. So raise the numbers here before a new
-service or a third replica, not after. The quota stays below one node's room (2 vCPU and 7 GiB,
+service, a canary or a third replica, not after. The quota stays below one node's room (2 vCPU and 7 GiB,
 less what AKS reserves), because the gateway and the monitoring live in namespaces of their own.
 
 ## Adding the next service repository
