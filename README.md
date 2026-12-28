@@ -403,6 +403,8 @@ through the workflow `function` of `deployments`.
   ```bash
   for p in Microsoft.Web Microsoft.App Microsoft.Insights Microsoft.OperationalInsights; do az provider register --namespace "$p" --wait; done
   ```
+- **Every plan shows one change**, `+ "AzureWebJobsStorage" = null` in the app's settings. The setting is empty on
+  purpose, and an empty one never comes back into the state. To apply something else without it, name that with `-target`.
 - **All of it away:** take `functions.tf` and the role in `azure.tf` out, plan, apply. Nothing in the
   cluster depends on it; the page offers no export once `deployments` no longer names its address.
 

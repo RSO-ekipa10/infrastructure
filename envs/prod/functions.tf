@@ -148,7 +148,8 @@ resource "azurerm_function_app_flex_consumption" "audit_export" {
   app_settings = {
     AUDIT_API_BASE_URL = local.audit_export.application
     # Empty on purpose: the provider adds a connection string here even with an identity, and with that the host
-    # does not start (terraform-provider-azurerm #29993).
+    # does not start (terraform-provider-azurerm #29993). Every plan wants to add it again, since an empty setting never
+    # comes back into the state. Not in ignore_changes: the next real update would leave it out, and the string is back.
     AzureWebJobsStorage                       = ""
     AzureWebJobsStorage__accountName          = azurerm_storage_account.functions.name
     AzureWebJobsStorage__credential           = "managedidentity"
