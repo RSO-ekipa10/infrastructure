@@ -27,6 +27,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
 | Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
+| For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted | `envs/prod/github.tf` |
 | Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted on 26 December 2026 without a change, both with `prevent_destroy` | `envs/prod/cluster.tf` |
 
 | Not managed here | Why |
@@ -35,7 +36,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | The GitHub App that releases versions | Made by hand (GitHub has no API for it): installed on `deployments` only, one permission, "Contents: read and write". Only its two identifiers come here as variables; its key is the organization secret `RELEASE_APP_KEY`. |
 | The state storage (`rso-tfstate-rg`) | Made once by hand (bootstrap below) and protected by a `CanNotDelete` lock, so nothing in `envs/prod` can delete its own state. |
 | Creating, deleting or archiving repositories | The team creates repositories by hand. Adopted repositories have `prevent_destroy` and, as a second net, `archive_on_destroy`. |
-| The settings of the `.github` repository | Not adopted, only the team's access to it. Its security settings are turned on by hand ([First apply](#first-apply), point 8). |
+| The settings of the `.github` repository | Not adopted, only the team's access to it and its rulesets. Its security settings are turned on by hand ([First apply](#first-apply), point 8). |
 | Credentials (`DOCKERHUB_TOKEN`, database passwords, ...) | See [Secrets](#secrets-and-identifiers). |
 | Two-factor authentication for the organization | The API cannot change it; turned on by hand. |
 | Kubernetes objects | Argo CD, from the repository `deployments`. The limits of the namespace `prod` belong to no service: Argo CD takes them from `cluster/` here ([Limits of the prod namespace](#limits-of-the-prod-namespace)). |
@@ -367,6 +368,20 @@ upgrade fails.
 KEDA reads the consumers' lag from the broker's monitoring port 8222, so the broker's
 NetworkPolicy has to admit `kube-system` there.
 
+## Updates of the cluster
+
+Azure brings patches of Kubernetes and new node images by itself, on Sundays from 0:00 to 8:00 UTC (`envs/prod/cluster.tf`).
+It cannot do that while the cluster is off, and it is off every night. So once a month let it run through a Sunday: set the
+repository variable `KEEP_RUNNING_UNTIL` of `deployments` to the Monday after it, start the cluster on Saturday evening and
+stop it on Sunday. That is about 12 hours of one node, or two while it changes them. What runs now:
+
+```bash
+az aks show --resource-group rso-rg --name rso-cluster --query currentKubernetesVersion --output tsv
+az aks nodepool list --resource-group rso-rg --cluster-name rso-cluster --query '[].nodeImageVersion' --output tsv
+```
+
+The name of the node image ends with the date it was made.
+
 ## The audit export
 
 The export of the audit log is a function on the plan Flex Consumption (ADR-038): it is used now and
@@ -662,5 +677,5 @@ data has to be moved with a dump and a restore, so `database` begins.
   sources stay.
 - A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
-- A ruleset for this repository and `.github`, which release nothing and are not in
-  `local.managed_repositories`.
+- The key of the release App in an environment limited to `main` instead of an organization secret. Today a workflow on any
+  pushed branch of a service can read it, so everybody who may push there is trusted with `deployments`.

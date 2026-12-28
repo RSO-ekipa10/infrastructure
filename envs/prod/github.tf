@@ -329,3 +329,78 @@ resource "github_repository_ruleset" "default_branch" {
 
   depends_on = [github_team_repository.devs]
 }
+
+# The same for the repositories whose other settings are not managed here. What they hold runs with rights of its own: the
+# shared pipeline gets the key of the release App, the function answers in public, and this one describes the rest.
+locals {
+  other_repositories = {
+    ".github"        = "actionlint"
+    "audit-export"   = "check"
+    "infrastructure" = "fmt, validate, test, lint, scan"
+  }
+}
+
+resource "github_repository_ruleset" "other_default_branch" {
+  for_each = local.other_repositories
+
+  name        = "protect-default-branch"
+  repository  = each.key
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
+
+    pull_request {
+      required_approving_review_count   = 0
+      require_code_owner_review         = false
+      dismiss_stale_reviews_on_push     = false
+      require_last_push_approval        = false
+      required_review_thread_resolution = false
+    }
+
+    required_status_checks {
+      strict_required_status_checks_policy = false
+      do_not_enforce_on_create             = true
+
+      required_check {
+        context        = each.value
+        integration_id = 15368 # GitHub Actions, as above
+      }
+    }
+  }
+
+  depends_on = [github_team_repository.devs]
+}
+
+# A caller pins the shared pipeline to the commit of a release tag, and people read the tag beside it. So a tag may be made,
+# but not moved or deleted.
+resource "github_repository_ruleset" "pipeline_tags" {
+  name        = "keep-release-tags"
+  repository  = ".github"
+  target      = "tag"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/tags/v*"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    update           = true
+    non_fast_forward = true
+  }
+
+  depends_on = [github_team_repository.devs]
+}
