@@ -372,8 +372,9 @@ NetworkPolicy has to admit `kube-system` there.
 
 Azure brings patches of Kubernetes and new node images by itself, on Sundays from 0:00 to 8:00 UTC (`envs/prod/cluster.tf`).
 It cannot do that while the cluster is off, and it is off every night. So once a month let it run through a Sunday: set the
-repository variable `KEEP_RUNNING_UNTIL` of `deployments` to the Monday after it, start the cluster on Saturday evening and
-stop it on Sunday. That is about 12 hours of one node, or two while it changes them. What runs now:
+repository variable `KEEP_RUNNING_UNTIL` of `deployments` to that Sunday and start the cluster on Saturday evening. Stop it
+when the updates are in; otherwise it goes off on Sunday night. That is 12 to 24 hours of one node, or two while it changes
+them. What runs now:
 
 ```bash
 az aks show --resource-group rso-rg --name rso-cluster --query currentKubernetesVersion --output tsv
