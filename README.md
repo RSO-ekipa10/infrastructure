@@ -43,8 +43,10 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 
 The rulesets are active from the first apply. Each requires a pull request whose check
 `pipeline / test` (in `deployments`: `check`) passed (reported by the GitHub Actions app; nothing
-else can report it) and blocks force pushes and deleting the default branch. No review is required:
-a pull request merges as soon as its check is green. Only in `deployments` one actor may write to
+else can report it) and blocks force pushes and deleting the default branch. `markets`, `trading`,
+`market-data` and `market-maker` test against a real PostgreSQL and NATS in a workflow of their own,
+so there the check `integration` is required too. No review is required:
+a pull request merges as soon as its checks are green. Only in `deployments` one actor may write to
 `main` directly, the release App: what it writes has passed the tests of the service's repository.
 
 **From the first apply on, every change to `main` of a service repository is a pull request

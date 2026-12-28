@@ -17,6 +17,9 @@ locals {
     "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web",
   ])
 
+  # Their tests against a real PostgreSQL and NATS are a workflow of their own; the others run them in "pipeline / test".
+  with_integration_check = toset(["markets", "trading", "market-data", "market-maker"])
+
   # Repositories whose settings are managed here.
   managed_repositories = setunion(local.service_repositories, keys(local.deploy_repositories))
 }
@@ -323,6 +326,15 @@ resource "github_repository_ruleset" "default_branch" {
         # "pipeline / test": job "test" of the shared pipeline, called from the job "pipeline".
         context        = each.key == "deployments" ? "check" : "pipeline / test"
         integration_id = 15368 # the GitHub Actions app (gh api apps/github-actions --jq .id); nothing else can report it
+      }
+
+      dynamic "required_check" {
+        for_each = contains(local.with_integration_check, each.key) ? ["integration"] : []
+
+        content {
+          context        = required_check.value
+          integration_id = 15368
+        }
       }
     }
   }
