@@ -6,6 +6,7 @@
 #   run.sh up               what the services depend on
 #   run.sh start            the seven services
 #   run.sh flows [step ..]  the checks, all steps or the ones named
+#   run.sh storm [seconds]  many people at once while services are killed, then every credit is counted
 #   run.sh down             stop and delete everything of this run
 set -euo pipefail
 
@@ -103,6 +104,10 @@ flows() {
   PYTHONDONTWRITEBYTECODE=1 python3 "$here/flows.py" "$@" | tee "$logs/flows.log"
 }
 
+storm() {
+  PYTHONDONTWRITEBYTECODE=1 python3 "$here/storm.py" "$@" | tee "$logs/storm.log"
+}
+
 down() {
   local service pid
   for service in "${services[@]}"; do
@@ -136,9 +141,9 @@ all() {
 
 case ${1:-} in
   all | build | up | start | down) "$1" ;;
-  flows) flows "${@:2}" ;;
+  flows | storm) "$1" "${@:2}" ;;
   *)
-    sed -n '4,9s/^# *//p' "${BASH_SOURCE[0]}" >&2
+    sed -n '4,10s/^# *//p' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

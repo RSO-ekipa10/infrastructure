@@ -52,6 +52,30 @@ accounts at it.
 T6 is no way in: it needs a session of the account. T10, a session that outlives a reset, is in `password-reset`. The
 one-time code on linking is tested in `identity`.
 
+## The storm
+
+The steps above go one after the other and nothing fails. In the cluster many people come at once, a click is sent twice, and
+a Pod can go at any moment. `run.sh storm` does that to the running stack, for 40 seconds or as long as it is told to:
+
+- payments, markets and trading run twice, as two Pods would, and every request goes to one of the copies.
+- Six people deposit, withdraw, buy and sell without a pause, in three markets at a time that open, close and pay. Two groups
+  of four want the three places of an invite, and one member's role goes up and down.
+- One request in four goes out twice at the same moment. Whoever gets no answer sends the same again, with the same key.
+- Every second or two one of the ten processes is killed, most of the time without a warning; the broker and the database are
+  restarted once each.
+
+Then it waits until the background jobs have finished what was interrupted, and compares the databases with each other:
+
+| | What has to be true |
+|---|---|
+| Credits | Each paid deposit is credited once, each withdrawal debited once, each refused one refunded once; accounts and shares hold exactly what was paid in less what was paid out; the provider has paid every payout once |
+| Trades | The ledger has exactly the trades somebody was told of; its replay gives the balances; market-data has counted the same; nobody holds shares of a resolved market |
+| Events | The audit log has every event of the four publishers once, and its chain holds; no consumer has set one aside |
+| Members | Three of four got in, twice; Keycloak has the last role and everybody who has joined |
+| Requests | Every one got one answer in the end, and none a `500`; a service that is asked to stop does so within 20 s |
+
+What it does is random, so a failure may not come back in the next run; the logs of the services stay in `logs/`.
+
 ## In parts
 
 ```bash
@@ -59,6 +83,7 @@ one-time code on linking is tested in `identity`.
 ./run.sh start                 # the services
 ./run.sh flows                 # all steps, as often as you like: each time with new people
 ./run.sh flows sharing         # one step, with the steps it needs before it
+./run.sh storm 60              # a minute of the storm
 ./run.sh down
 ```
 
