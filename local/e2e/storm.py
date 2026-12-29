@@ -14,11 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 import market
 import organization
 import settling
+import stack
 from cast import Cast
 from chaos import Chaos
 from keycloak import Person
 from report import Report, wait_until
-from stack import ask
+from stack import PROVIDER, ask
 from web import call
 
 TRADERS, NEWCOMERS = 5, 8
@@ -48,11 +49,23 @@ class Storm:
         self.open_markets = []
         self.answers = collections.Counter()
         self.trades, self.contradictions = set(), []
+        # Withdrawals somebody has asked for: who, and how much.
+        self.asked_out = {}
         # What went wrong here and not in a service.
         self.broken = []
         self._over = threading.Event()
         self._tokens = collections.defaultdict(threading.Lock)
         self._twice = ThreadPoolExecutor(20)
+        self._payouts_before = self._payouts_in_log()
+
+    @staticmethod
+    def _payouts_in_log():
+        printed = stack.compose("logs", "--no-color", "--no-log-prefix", "payment-provider")
+        return printed.count('"A payout was created"')
+
+    def payouts_made(self):
+        """How many payouts the provider has made for this storm, by its own log."""
+        return self._payouts_in_log() - self._payouts_before
 
     # ---- People ----
 
@@ -104,7 +117,7 @@ class Storm:
             # A withdrawal that trading never heard of is stored as rejected: the same key gets this answer for ever.
             if answer and (answer.status not in NOT_NOW or answer.get("code") == "trading_unavailable"):
                 if answer.get("tradeId"):
-                    self.trades.add(answer.data["tradeId"])
+                    self.trades.add(f"{answer.data['tradeId']} {request[0].id}")
                 if 400 <= answer.status < 500 and code not in REFUSALS:
                     self.contradictions.append(f"{request[0].name} was refused: {answer}")
                 return answer
@@ -130,14 +143,28 @@ class Storm:
         body = {"amount": random.randint(1, 300)}
         made = self.send(person, "payments", "POST", "/v1/deposits", body=body, key=market.key())
         if made and made.get("checkoutUrl"):
-            button = "decline" if random.random() < 0.15 else "pay"
-            pressed = call("POST", f"{made.data['checkoutUrl']}/{button}", headers={"accept": "text/html"})
+            pressed = self.cast.press("decline" if random.random() < 0.15 else "pay", person, made.data)
             if pressed.status != 303:
                 self.contradictions.append(f"the provider's page did not take the button: {pressed}")
 
     def withdraw(self, person):
         body = {"amount": random.randint(1, 120)}
-        self.send(person, "payments", "POST", "/v1/withdrawals", body=body, key=market.key())
+        asked = self.send(person, "payments", "POST", "/v1/withdrawals", body=body, key=market.key())
+        if asked and asked.status < 300:
+            self.asked_out[asked.data["id"]] = (person.id, body["amount"])
+
+    def decline_payouts(self):
+        """Now and then the provider declines what it is asked to pay out, and the credits have to come back."""
+        while not self._over.is_set():
+            self._decline(True)
+            self._over.wait(2)
+            self._decline(False)
+            self._over.wait(4)
+
+    @staticmethod
+    def _decline(on):
+        merchant = stack.setting("payment-provider", "PROVIDER_API_KEY")
+        call("PUT", f"{PROVIDER}/v1/test-mode", body={"declinePayouts": on}, token=merchant)
 
     def buy(self, person):
         if self.open_markets:
@@ -233,7 +260,7 @@ class Storm:
         ready = self.chaos.all_ready()
         self.report.need(f"all {len(self.chaos.copies)} copies of the services are ready", ready)
         self.join()
-        jobs = [self.trade] * 12 + [self.run_markets] * 3 + [self.change_roles]
+        jobs = [self.trade] * 12 + [self.run_markets] * 3 + [self.change_roles, self.decline_payouts]
         threads = [
             threading.Thread(target=self._to_the_end, args=(job,), name=job.__name__, daemon=True) for job in jobs
         ]
@@ -272,7 +299,7 @@ def main(seconds):
         report.run("people", storm.gather, ["deposits"])
         report.run("credits for the markets", lambda: market.funds(report, cast, 50_000), ["people"])
         report.run("storm", lambda: storm.rage(seconds), ["people"])
-        report.run("settling", lambda: settling.settle(report, storm), ["people"])
+        report.run("settling", lambda: settling.settle(report, storm, seconds), ["people"])
     return 0 if report.table() else 1
 
 
