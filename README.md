@@ -25,9 +25,9 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | The function app `chance-audit-export` with its plan, storage account, identity and logs, in a group of its own, `rso-functions-rg`; and the role "Website Contributor" on that app for `rso-github-deploy` | `envs/prod/functions.tf`, `envs/prod/azure.tf` |
 | Organization variables `AZURE_CLIENT_ID` (visible to `deployments`), `DOCKERHUB_USERNAME` and `RELEASE_APP_CLIENT_ID` (visible to all repositories; set by hand before the pipelines need them and adopted with `import` blocks) | `envs/prod/github.tf` |
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
-| Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
+| Write access ("push") of the team `devs` (both members) to the 19 repositories: the 14 services, `deployments`, `.github`, `audit-export`, `infrastructure` and `documentation` | `envs/prod/github.tf` |
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
-| For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted | `envs/prod/github.tf` |
+| For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted. For `documentation`, which has no check, one that only refuses force pushes and deleting the branch | `envs/prod/github.tf` |
 | Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted on 26 December 2026 without a change, both with `prevent_destroy` | `envs/prod/cluster.tf` |
 | A monthly budget of 40 on the whole subscription, in the currency of the bill. The owners get a mail at half of it, at all of it, and when Azure expects the month to pass it | `envs/prod/budget.tf` |
 
@@ -44,9 +44,11 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 
 The rulesets are active from the first apply. Each requires a pull request whose check
 `pipeline / test` (in `deployments`: `check`) passed (reported by the GitHub Actions app; nothing
-else can report it) and blocks force pushes and deleting the default branch. `markets`, `trading`,
-`market-data` and `market-maker` test against a real PostgreSQL and NATS in a workflow of their own,
-so there the check `integration` is required too. No review is required:
+else can report it) and blocks force pushes and deleting the default branch. Where a repository has
+checks of its own beside the shared pipeline, those are required too (`local.further_checks`): the
+integration tests of `markets`, `trading`, `market-data` and `market-maker`, trading's gRPC contract
+(`proto`), and the chart rules of `broker`, `database`, `gateway` and `observability`. Whoever renames
+such a job changes its name there first, or nothing can be merged. No review is required:
 a pull request merges as soon as its checks are green. Only in `deployments` one actor may write to
 `main` directly, the release App: what it writes has passed the tests of the service's repository.
 
@@ -227,7 +229,7 @@ In this order:
    `vars.DOCKERHUB_USERNAME`, `secrets.DOCKERHUB_TOKEN`, `vars.RELEASE_APP_CLIENT_ID` and
    `secrets.RELEASE_APP_KEY`. The release App exists and is installed on `deployments`.
 2. The state storage exists (bootstrap above).
-3. All 18 repositories exist (created by hand), and each of the 14 services and `deployments` has
+3. All 19 repositories exist (created by hand), and each of the 14 services and `deployments` has
    its first commit on `main` (at least its workflows and `.github/CODEOWNERS`) before its ruleset
    exists. After the apply `main` takes changes only through pull requests with a green check. The
    federated credential names `deployments` by its numeric ID (`modules/github-oidc`), which
@@ -480,7 +482,7 @@ container), so it never reads, locks or changes the state or the objects of `env
 | `rso-rg`, `rso-cluster` | managed in `cluster.tf` | read only, never imported: one object, one state |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | written | written: the test identity's client ID, the same tenant and subscription |
 | `DOCKERHUB_USERNAME` | set by hand first, adopted by Terraform | set by hand, like `PUBLIC_HOST`, `ACME_EMAIL` and the secrets (the repository script prints the commands) |
-| Team `devs` | made by hand, read; write access to the 17 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to the same 17 repositories |
+| Team `devs` | made by hand, read; write access to the 19 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to 17 of them, without `deployments` and `documentation` |
 | Repository settings | the 14 services and `deployments` adopted with one `for_each` import: wiki on and the description `Chance: <name>` | all 14 service repositories adopted with one `for_each` import: wiki off and the description the script sets |
 | Environment `production` and its policy `main` | created by Terraform | owned by the repository script, not by Terraform (one owner per object) |
 | Ruleset on the default branch | the 14 services and `deployments`, always active, no review required | all 14 service repositories; enforcement from `ruleset_enforcement` (default `active`), with a code-owner review |
