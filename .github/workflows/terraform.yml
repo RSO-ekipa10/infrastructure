@@ -1,4 +1,4 @@
-# Static checks of the Terraform code. They touch neither Azure nor the state, so the job has no
+# Static checks of the Terraform code and of the local run. They touch neither Azure nor the state, so the job has no
 # cloud credentials. Plans and applies are run by a team member (README.md).
 name: terraform
 
@@ -25,6 +25,7 @@ env:
   TFLINT_VERSION: "v0.65.0"
   CHECKOV_VERSION: "3.4.3"
   KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+  ACTIONLINT_IMAGE: docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 jobs:
   checks:
@@ -105,3 +106,21 @@ jobs:
           done
           echo "$result"
           exit 1
+
+      - name: Lint the workflow and the scripts of the local run
+        run: |
+          docker run --rm -v "$PWD":/repo:ro -w /repo "$ACTIONLINT_IMAGE" -color
+          docker run --rm -v "$PWD":/repo:ro -w /repo --entrypoint shellcheck "$ACTIONLINT_IMAGE" -x -P SCRIPTDIR local/env.sh local/e2e/run.sh
+
+      - name: The local run can start
+        # Nothing here runs it, which takes the code of seven services. This finds a name that no longer exists, a compose
+        # file that does not fit its override, and a setting that the broker does not know.
+        working-directory: local
+        run: |
+          for file in e2e/*.py; do
+            module=${file#e2e/}
+            PYTHONPATH=e2e PYTHONDONTWRITEBYTECODE=1 python3 -W error -c "import ${module%.py}"
+          done
+          docker compose -f compose.yaml -f e2e/compose.override.yaml config --quiet
+          nats=$(docker compose -f compose.yaml config --format json | jq -r .services.nats.image)
+          docker run --rm -v "$PWD/nats/nats.conf":/nats.conf:ro "$nats" -t -c /nats.conf
