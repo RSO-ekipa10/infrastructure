@@ -423,8 +423,9 @@ through the workflow `function` of `deployments`.
   ```
 - **Every plan shows one change**, `+ "AzureWebJobsStorage" = null` in the app's settings. The setting is empty on
   purpose, and an empty one never comes back into the state. To apply something else without it, name that with `-target`.
-- **All of it away:** take `functions.tf` and the role in `azure.tf` out, plan, apply. Nothing in the
-  cluster depends on it; the page offers no export once `deployments` no longer names its address.
+- **All of it away:** first take its address out of `deployments` and wait until the page offers no export any
+  more. Then take `functions.tf` and the role in `azure.tf` out, plan, apply. In the other order the page would go on
+  sending the tokens of admins to a host name that somebody else may be able to take. Nothing in the cluster depends on it.
 
 ## Limits of the prod namespace
 
