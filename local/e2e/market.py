@@ -28,6 +28,13 @@ def draft(question):
     }
 
 
+def funds(report, cast, amount):
+    before = cast.balance(cast.ana)
+    _, _, ended = cast.deposit(cast.ana, amount)
+    good = ended.get("status") == "succeeded" and cast.balance_is(cast.ana, before + amount * MICRO)
+    report.need("ana has the credits that her markets begin with", good, ended)
+
+
 def deposits(report, cast):
     check, need, ana, bor = report.check, report.need, cast.ana, cast.bor
     ready = wait_until(lambda: cast.portfolio(ana), lambda answer: answer.status != 503)
