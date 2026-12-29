@@ -104,6 +104,7 @@ start() {
   say "all seven services are ready after $((SECONDS - began)) s"
 }
 
+# shellcheck disable=SC2120 # the steps come from the command line, at the end
 flows() {
   PYTHONDONTWRITEBYTECODE=1 python3 "$here/flows.py" "$@" | tee "$logs/flows.log"
 }
@@ -142,6 +143,7 @@ all() {
   trap 'exit 130' INT TERM HUP
   containers
   start
+  # shellcheck disable=SC2119
   flows || result=1
   say "$((SECONDS - began)) s so far"
   return "$result"

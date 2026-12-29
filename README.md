@@ -650,7 +650,9 @@ Azure trusts it through the federated credential.
 `.github/workflows/terraform.yml` runs on every pull request and every push to `main`:
 `terraform fmt -check`, `init -backend=false` and `validate`, the module tests (mock provider),
 TFLint with the azurerm ruleset, Checkov (Terraform and workflow policies), and kubeconform, which
-holds `cluster/` against the Kubernetes schemas. The job has
+holds `cluster/` against the Kubernetes schemas. Of `local/` it lints the scripts and sees that the
+programs load, that the compose files fit together and that the broker takes its settings; the run
+itself needs the code of seven services and stays on a laptop. The job has
 read-only access to the repository and no cloud credentials. Actions are pinned to full commit
 SHAs and the providers to the versions in `envs/prod/.terraform.lock.hcl`. What Checkov finds and we
 want so is skipped inline, each with its reason: the public repositories in `github.tf`, and what a
@@ -669,8 +671,8 @@ Dependabot proposes new versions of the providers (the lock files), the pinned a
 `local/compose.yaml` and the two packages of `ansible/requirements.txt`, once a week and one pull
 request for each of these. It does not see the tool versions: Terraform (`TERRAFORM_VERSION` in
 `terraform.yml`, `required_version` in the `versions.tf` files), TFLint (`TFLINT_VERSION`), the
-TFLint azurerm ruleset (`.tflint.hcl`), Checkov (`CHECKOV_VERSION`) and kubeconform (`KUBECONFORM_IMAGE`, the same image as in the shared
-service pipeline). Bump them by hand, monthly: look up the latest release
+TFLint azurerm ruleset (`.tflint.hcl`), Checkov (`CHECKOV_VERSION`), kubeconform and actionlint (`KUBECONFORM_IMAGE`, `ACTIONLINT_IMAGE`, the
+same images as in the shared service pipeline). Bump them by hand, monthly: look up the latest release
 (`gh release view -R hashicorp/terraform`, `-R terraform-linters/tflint`,
 `-R terraform-linters/tflint-ruleset-azurerm`, `-R bridgecrewio/checkov`), change the line and
 let the pull request's `terraform` check pass. Pull the matching local Docker images
