@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The end-to-end run on one machine (README.md).
 #
-#   run.sh all              all of the below: from nothing to a table, and nothing left behind
+#   run.sh all              build, up, start, flows and down: from nothing to a table, and nothing left behind
 #   run.sh build            the services whose code is newer than their dist/
 #   run.sh up               what the services depend on
 #   run.sh start            the seven services
@@ -14,7 +14,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPOS_DIR=$(cd "${REPOS_DIR:-$here/../../..}" && pwd)
 export REPOS_DIR
 services=(tenants payments audit markets trading market-data market-maker) # in the order of their ports in env.sh
-ports=(5432 4222 8222 8081 9001 8025 8082 810{1..7} 910{1..8} 8115 8125)
+container_ports=(5432 4222 8222 8081 9001 8025 8082 9108)
+# With those of the second copies that a storm starts.
+service_ports=(810{1..7} 910{1..7} 8115 8125 820{2,4,5} 920{2,4,5} 8215 8225)
 logs=$here/logs
 mkdir -p "$logs"
 
@@ -36,7 +38,7 @@ quietly() {
 pid_of() {
   local pid
   pid=$(cat "$logs/$1.pid" 2> /dev/null) || return 1
-  [[ $(readlink "/proc/$pid/cwd") == "$(readlink -f "$REPOS_DIR/$1")" ]] && echo "$pid"
+  [[ $(readlink "/proc/$pid/cwd") == "$(readlink -f "$REPOS_DIR/${1%-2}")" ]] && echo "$pid"
 }
 
 build() {
@@ -56,7 +58,7 @@ build() {
 
 free_ports() {
   local port taken=()
-  for port in "${ports[@]}"; do
+  for port in "$@"; do
     if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then taken+=("$port"); fi
   done
   if ((${#taken[@]} > 0)); then
@@ -71,12 +73,14 @@ containers() {
 }
 
 up() {
-  free_ports
+  free_ports "${container_ports[@]}" "${service_ports[@]}"
   containers
 }
 
 start() {
   local service n=0 began=$SECONDS
+  # Services from before would answer for the new ones.
+  free_ports "${service_ports[@]}"
   for service in "${services[@]}"; do
     (
       cd "$REPOS_DIR/$service"
@@ -109,11 +113,15 @@ storm() {
 }
 
 down() {
-  local service pid
-  for service in "${services[@]}"; do
+  local file service pid running=()
+  # The second copies too: a storm that was ended from outside has left them.
+  for file in "$logs"/*.pid; do
+    [[ ! -e $file ]] || running+=("$(basename "$file" .pid)")
+  done
+  for service in "${running[@]}"; do
     if pid=$(pid_of "$service"); then kill "$pid" || true; fi
   done
-  for service in "${services[@]}"; do
+  for service in "${running[@]}"; do
     # Longer than a service gives itself to shut down.
     if pid=$(pid_of "$service") && ! timeout 20 tail --pid="$pid" -f /dev/null; then
       say "$service did not stop by itself"
@@ -129,7 +137,7 @@ down() {
 all() {
   local began=$SECONDS result=0
   build
-  free_ports
+  free_ports "${container_ports[@]}" "${service_ports[@]}"
   trap down EXIT
   trap 'exit 130' INT TERM HUP
   containers
