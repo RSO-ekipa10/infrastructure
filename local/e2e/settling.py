@@ -55,6 +55,8 @@ class Books:
         left["withdrawals"] = len(self.withdrawals("requested", "debited", "failed"))
         left["openings"] = self.number("markets", "SELECT count(*) FROM $markets WHERE status = 'opening'")
         left["memberships"] = self.number("tenants", "SELECT count(*) FROM shared.identity_sync WHERE NOT routine")
+        # What a killed copy was holding comes to another one after half a minute, and until then a book lacks it.
+        left["events not read"] = stack.unread_events()
         return left
 
 
