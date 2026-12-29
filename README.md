@@ -29,6 +29,7 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
 | For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted | `envs/prod/github.tf` |
 | Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted on 26 December 2026 without a change, both with `prevent_destroy` | `envs/prod/cluster.tf` |
+| A monthly budget of 40 on the whole subscription, in the currency of the bill. The owners get a mail at half of it, at all of it, and when Azure expects the month to pass it | `envs/prod/budget.tf` |
 
 | Not managed here | Why |
 |---|---|
@@ -68,6 +69,7 @@ envs/prod/            root configuration for RSO-ekipa10 (prod is the only envir
                       environment and rulesets of the managed repositories
   cluster.tf          rso-rg and rso-cluster
   functions.tf        the function app of the audit export, all in rso-functions-rg
+  budget.tf           the mail when a month gets expensive
   outputs.tf          client ID, principal ID, expected OIDC subjects
 envs/test/            the same for the test organization tmp-tmppp: own state key, own identity,
                       reads rso-rg and rso-cluster only (see Test organization)
@@ -677,13 +679,15 @@ data has to be moved with a dump and a restore, so `database` begins.
 | Running plan and apply | free by themselves, but a plan that refreshes the cluster needs it running (`envs/prod/cluster.tf`) |
 | A second node ([Scaling the cluster](#scaling-the-cluster)) | about USD 0.14 an hour, only while the autoscaler keeps it |
 | The KEDA add-on | no charge of its own; its Pods take room on the node |
+| The monthly budget | free |
+
+The budget only tells, and a day or two late. What keeps the bill small is the cluster being off.
 
 ## Next steps
 
 - Point `envs/prod/azure.tf` at the adopted cluster instead of the two data sources. The plan must show
   no change; if it wants to replace the role assignments (the same ID spelled differently), the data
   sources stay.
-- A monthly budget alert on `rso-rg`.
 - The read-only plan identity and plan-on-pull-request.
 - The key of the release App in an environment limited to `main` instead of an organization secret. Today a workflow on any
   pushed branch of a service can read it, so everybody who may push there is trusted with `deployments`.
