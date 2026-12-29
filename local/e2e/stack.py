@@ -20,6 +20,9 @@ RUN = secrets.token_hex(3)
 
 SERVICES = ("tenants", "payments", "audit", "markets", "trading", "market-data", "market-maker")
 API = {name: f"http://localhost:{8101 + n}" for n, name in enumerate(SERVICES)}
+# The logs of an earlier run on this stack are not about this one.
+_LOGGED_BEFORE = {file.stem: file.stat().st_size for file in LOGS.glob("*.log")}
+
 METRICS = {name: f"http://localhost:{9101 + n}/metrics" for n, name in enumerate((*SERVICES, "payment-provider"))}
 PROVIDER = "http://localhost:8082"
 BROKER = "http://localhost:8222"
@@ -88,6 +91,14 @@ def command(service, script, *arguments):
 
 
 def log_lines(service):
-    """The service's log so far, one object per line."""
-    lines = (LOGS / f"{service}.log").read_text(encoding="utf-8", errors="replace").splitlines()
-    return [json.loads(line) for line in lines if line.startswith("{")]
+    """What the service has logged since this run began, one object per line."""
+    with (LOGS / f"{service}.log").open(encoding="utf-8", errors="replace") as log:
+        log.seek(_LOGGED_BEFORE.get(service, 0))
+        return [found for found in map(_object, log) if found]
+
+
+def _object(line):
+    try:
+        return json.loads(line) if line.startswith("{") else None
+    except ValueError:  # the last line of a process that was killed in the middle of it
+        return None
