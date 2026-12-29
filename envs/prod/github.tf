@@ -6,7 +6,7 @@
 # organization secrets below are identifiers, secrets only so the public deploy logs mask them
 # (README.md, "Secrets and identifiers").
 #
-# First plan: "17 to import, 75 to add, 15 to change, 0 to destroy" (README.md, "First apply").
+# The first plan said "17 to import, 75 to add, 15 to change, 0 to destroy" (README.md, "First apply").
 # The only "~" lines allowed in it are named above github_repository.managed.
 
 locals {
