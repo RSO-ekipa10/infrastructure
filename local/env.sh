@@ -54,14 +54,17 @@ case "$1" in
     export TRADING_URL=http://localhost:8115
     export KEYCLOAK_URL=http://localhost:8081 KEYCLOAK_REALM=chance
     export MARKETS_CLIENT_SECRET=markets-local-secret # hooks:allow local development only
+    export DATABASE_POOL_MAX=4 # as in the cluster: two Pods and a command fit into the limit of the role
     ;;
   trading)
     export PORT=8105 METRICS_PORT=9105 INTERNAL_PORT=8115 GRPC_PORT=8125
     export DATABASE_URL=postgres://trading:trading@localhost:5432/trading # hooks:allow local development only
+    export DATABASE_POOL_MAX=4
     ;;
   market-data)
     export PORT=8106 METRICS_PORT=9106
     export DATABASE_URL=postgres://market_data:market_data@localhost:5432/market_data # hooks:allow local development only
+    export DATABASE_POOL_MAX=4
     ;;
   market-maker)
     export PORT=8107 METRICS_PORT=9107

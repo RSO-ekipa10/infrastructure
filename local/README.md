@@ -24,8 +24,8 @@ docker compose down -v                         # stop and delete the data
 
 | Service | Address | What it is |
 |---|---|---|
-| `postgres` | `localhost:5432` | PostgreSQL 18, the version of the cluster. One database and one login role per service: `tenants`, `payments`, `audit`, `markets`, `trading`, `market_data` and `keycloak`; name, role and password are the same word. A role cannot open another one's database, as in the cluster. Superuser: `postgres` |
-| `nats` | `nats://localhost:4222`, monitoring `http://localhost:8222` | NATS with JetStream, version and flags of `broker` |
+| `postgres` | `localhost:5432` | PostgreSQL 18, the version of the cluster. One database and one login role per service: `tenants`, `payments`, `audit`, `markets`, `trading`, `market_data` and `keycloak`; name, role and password are the same word. A role cannot open another one's database and has a limit on its connections, as in the cluster. Superuser: `postgres` |
+| `nats` | `nats://localhost:4222`, monitoring `http://localhost:8222` | NATS with JetStream, version and settings of `broker`, its limit on the disk included |
 | `keycloak` | `http://localhost:8081`, health and metrics `http://localhost:9001` | The image of `identity` with the realm `chance`; admin console under `/admin` |
 | `mailpit` | `http://localhost:8025` | Every mail that Keycloak sends ends here |
 | `payment-provider` | `http://localhost:8082` | The mock provider with its payment pages |
