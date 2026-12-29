@@ -41,7 +41,7 @@ case "$1" in
     export KEYCLOAK_TOKEN_URL=http://localhost:8081/realms/chance/protocol/openid-connect/token # hooks:allow an address
     export KEYCLOAK_CLIENT_SECRET=payments-local-secret # hooks:allow local development only
     # A storm has a few users make hundreds of deposits.
-    export MAX_PER_HOUR_PER_USER=100000 MAX_PER_HOUR_PER_TENANT=1000000
+    export MAX_PER_DAY_PER_USER=100000 MAX_PER_DAY_PER_TENANT=1000000
     export RUNTIME_CONFIG_DIR=local-runtime
     ;;
   audit)

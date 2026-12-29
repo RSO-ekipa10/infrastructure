@@ -64,7 +64,8 @@ a Pod can go at any moment. `run.sh storm` does that to the running stack, for 4
 - Every second or two one of the ten processes is killed, most of the time without a warning; the broker and the database are
   restarted once each.
 
-Then it waits until the background jobs have finished what was interrupted, and compares the databases with each other:
+Then it waits until the background jobs have finished what was interrupted and every event has been read, and compares the
+databases with each other:
 
 | | What has to be true |
 |---|---|

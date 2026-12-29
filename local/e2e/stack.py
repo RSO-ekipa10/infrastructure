@@ -22,6 +22,7 @@ SERVICES = ("tenants", "payments", "audit", "markets", "trading", "market-data",
 API = {name: f"http://localhost:{8101 + n}" for n, name in enumerate(SERVICES)}
 METRICS = {name: f"http://localhost:{9101 + n}/metrics" for n, name in enumerate((*SERVICES, "payment-provider"))}
 PROVIDER = "http://localhost:8082"
+BROKER = "http://localhost:8222"
 
 
 def compose(*arguments):
@@ -43,6 +44,14 @@ def setting(service, name):
 def sql(database, query):
     """What the superuser reads in a service's database, one string per line."""
     return compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", database, "-XAt", "-c", query).splitlines()
+
+
+def unread_events():
+    """How many events a consumer has still to handle, those included that a killed copy of it was holding."""
+    accounts = call("GET", f"{BROKER}/jsz?consumers=true").data["account_details"]
+    streams = [stream for account in accounts for stream in account["stream_detail"]]
+    consumers = [consumer for stream in streams for consumer in stream.get("consumer_detail") or []]
+    return sum(consumer["num_pending"] + consumer["num_ack_pending"] for consumer in consumers)
 
 
 def end_process(pid_file, how, seconds):
