@@ -10,7 +10,7 @@ Terraform for **Chance**. One root configuration (`envs/prod`) manages three thi
 3. **GitHub organization settings** (`RSO-ekipa10`): the Actions variables and secrets for the
    Azure login, the team's write access to the repositories, and the settings, `production`
    environment and branch ruleset of the service repositories.
-   Settings change through reviewed pull requests instead of clicks on settings pages.
+   Settings change through pull requests instead of clicks on settings pages.
 
 A second root configuration, `envs/test`, does the same for the test organization `tmp-tmppp`,
 with its own state and its own deploy identity ([Test organization](#test-organization-tmp-tmppp)).
@@ -25,9 +25,9 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 | The function app `chance-audit-export` with its plan, storage account, identity and logs, in a group of its own, `rso-functions-rg`; and the role "Website Contributor" on that app for `rso-github-deploy` | `envs/prod/functions.tf`, `envs/prod/azure.tf` |
 | Organization variables `AZURE_CLIENT_ID` (visible to `deployments`), `DOCKERHUB_USERNAME` and `RELEASE_APP_CLIENT_ID` (visible to all repositories; set by hand before the pipelines need them and adopted with `import` blocks) | `envs/prod/github.tf` |
 | Organization secrets `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (identifiers, visible to `deployments`; see [Secrets](#secrets-and-identifiers)) | `envs/prod/github.tf` |
-| Write access ("push") of the team `devs` (both members) to the 18 repositories: the 14 services, `deployments`, `.github`, `audit-export` and `infrastructure` | `envs/prod/github.tf` |
+| Write access ("push") of the team `devs` (both members) to the 19 repositories: the 14 services, `deployments`, `.github`, `audit-export`, `infrastructure` and `documentation` | `envs/prod/github.tf` |
 | The 14 service repositories (`local.service_repositories`) and `deployments`: their settings (created by hand, adopted with one `for_each` import) with the description `Chance: <name>`, secret scanning and push protection on, Dependabot alerts and security updates, and a ruleset on the default branch; in `deployments` also the environments `production` and `stop-later` (a wait of four hours before the cluster goes off again), both with the deployment branch policy `main` | `envs/prod/github.tf` |
-| For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted | `envs/prod/github.tf` |
+| For `.github`, `audit-export` and this repository only a ruleset on the default branch, each with the check of its own workflow; in `.github` also one that keeps the release tags (`v*`) from being moved or deleted. For `documentation`, which has no check, one that only refuses force pushes and deleting the branch | `envs/prod/github.tf` |
 | Resource group `rso-rg` and cluster `rso-cluster`: made by hand, adopted on 26 December 2026 without a change, both with `prevent_destroy` | `envs/prod/cluster.tf` |
 | A monthly budget of 40 on the whole subscription, in the currency of the bill. The owners get a mail at half of it, at all of it, and when Azure expects the month to pass it | `envs/prod/budget.tf` |
 
@@ -44,9 +44,11 @@ with its own state and its own deploy identity ([Test organization](#test-organi
 
 The rulesets are active from the first apply. Each requires a pull request whose check
 `pipeline / test` (in `deployments`: `check`) passed (reported by the GitHub Actions app; nothing
-else can report it) and blocks force pushes and deleting the default branch. `markets`, `trading`,
-`market-data` and `market-maker` test against a real PostgreSQL and NATS in a workflow of their own,
-so there the check `integration` is required too. No review is required:
+else can report it) and blocks force pushes and deleting the default branch. Where a repository has
+checks of its own beside the shared pipeline, those are required too (`local.further_checks`): the
+integration tests of `markets`, `trading`, `market-data` and `market-maker`, trading's gRPC contract
+(`proto`), and the chart rules of `broker`, `database`, `gateway` and `observability`. Whoever renames
+such a job changes its name there first, or nothing can be merged. No review is required:
 a pull request merges as soon as its checks are green. Only in `deployments` one actor may write to
 `main` directly, the release App: what it writes has passed the tests of the service's repository.
 
@@ -120,7 +122,8 @@ log with that output.
 Terraform 1.17.x, Azure CLI, GitHub CLI. The playbook in [`ansible/`](ansible/README.md) installs the
 first two.
 
-Your Azure account needs Owner on the subscription, or at least on `rso-rg` (Contributor plus
+Your Azure account needs Owner on the subscription, or at least on `rso-rg` and on `rso-functions-rg`,
+the group of the audit export (Contributor plus
 User Access Administrator or Role Based Access Control Administrator works too): Terraform
 creates a managed identity with a federated credential (Contributor-level rights), a custom role
 and two role assignments on the cluster (role-assignment rights). User Access Administrator alone fails at
@@ -159,6 +162,9 @@ az role assignment create --assignee-object-id <teammate-object-id> --assignee-p
   --role Owner --scope "$(az group show -n rso-rg --query id -o tsv)"
 az role assignment create --assignee-object-id <teammate-object-id> --assignee-principal-type User \
   --role Reader --scope "$(az group show -n rso-tfstate-rg --query id -o tsv)"
+# The group of the audit export comes with the first apply, by the subscription owner; after it the same for that one:
+az role assignment create --assignee-object-id <teammate-object-id> --assignee-principal-type User \
+  --role Owner --scope "$(az group show -n rso-functions-rg --query id -o tsv)"
 # Roles take a few minutes to apply, then:
 az storage container create --account-name rsotfstate1318 -n tfstate --auth-mode login
 
@@ -227,7 +233,7 @@ In this order:
    `vars.DOCKERHUB_USERNAME`, `secrets.DOCKERHUB_TOKEN`, `vars.RELEASE_APP_CLIENT_ID` and
    `secrets.RELEASE_APP_KEY`. The release App exists and is installed on `deployments`.
 2. The state storage exists (bootstrap above).
-3. All 18 repositories exist (created by hand), and each of the 14 services and `deployments` has
+3. All 19 repositories exist (created by hand), and each of the 14 services and `deployments` has
    its first commit on `main` (at least its workflows and `.github/CODEOWNERS`) before its ruleset
    exists. After the apply `main` takes changes only through pull requests with a green check. The
    federated credential names `deployments` by its numeric ID (`modules/github-oidc`), which
@@ -236,14 +242,16 @@ In this order:
 4. Set up the session (above, with the values the hand-made variables `DOCKERHUB_USERNAME` and
    `RELEASE_APP_CLIENT_ID` have) and plan:
    `terraform -chdir=envs/prod plan -out=plan.tfplan`
-5. The plan must say **`17 to import, 75 to add, 15 to change, 0 to destroy`**:
+5. At the first apply the plan said `17 to import, 75 to add, 15 to change, 0 to destroy`. For a new start it says more:
+   what has been added since comes on top (the audit export, the environment `stop-later`, more rulesets), and
+   `rso-rg` and `rso-cluster`, if they exist, need `import` blocks first, or the plan wants to make them. What it was made of:
    - import: `github_repository.managed["<repository>"]` (15), and with no change
      `github_actions_organization_variable.dockerhub_username` and `.release_app_client_id`;
    - add, Azure (5): the identity, its federated credential, its two roles on the cluster
      (`module.deploy_identity...`), the custom role;
    - add, organization (5): the variable `AZURE_CLIENT_ID`, the secrets `AZURE_TENANT_ID` and
      `AZURE_SUBSCRIPTION_ID` and their repository access;
-   - add, team access (18);
+   - add, team access, one for each repository;
    - add, per managed repository (3 x 15): Dependabot alerts, Dependabot security updates, the
      ruleset;
    - add, for `deployments` (4): the environments `production` and `stop-later`, each with its branch policy `main`;
@@ -378,7 +386,13 @@ Azure brings patches of Kubernetes and new node images by itself, on Sundays fro
 It cannot do that while the cluster is off, and it is off every night. So once a month let it run through a Sunday: set the
 repository variable `KEEP_RUNNING_UNTIL` of `deployments` to that Sunday and start the cluster on Saturday evening. Stop it
 when the updates are in; otherwise it goes off on Sunday night. That is 12 to 24 hours of one node, or two while it changes
-them. What runs now:
+them.
+
+An update takes one more node before it lets one go, and the quota of 4 vCPU has room for two. With two nodes running the
+third is refused and the update fails, without a word to anybody. So on Saturday evening `kubectl get nodes` has to show
+one node. With the whole application on it shows two, and what does not fit into one has to go for the weekend: in
+`deployments`, because Argo CD brings back what is scaled down by hand. On Monday compare the two versions with those
+from before. What runs now:
 
 ```bash
 az aks show --resource-group rso-rg --name rso-cluster --query currentKubernetesVersion --output tsv
@@ -480,7 +494,7 @@ container), so it never reads, locks or changes the state or the objects of `env
 | `rso-rg`, `rso-cluster` | managed in `cluster.tf` | read only, never imported: one object, one state |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | written | written: the test identity's client ID, the same tenant and subscription |
 | `DOCKERHUB_USERNAME` | set by hand first, adopted by Terraform | set by hand, like `PUBLIC_HOST`, `ACME_EMAIL` and the secrets (the repository script prints the commands) |
-| Team `devs` | made by hand, read; write access to the 17 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to the same 17 repositories |
+| Team `devs` | made by hand, read; write access to the 19 repositories | created by Terraform with both members (`TF_VAR_devs_members`) as maintainers; write access to 17 of them, without `deployments` and `documentation` |
 | Repository settings | the 14 services and `deployments` adopted with one `for_each` import: wiki on and the description `Chance: <name>` | all 14 service repositories adopted with one `for_each` import: wiki off and the description the script sets |
 | Environment `production` and its policy `main` | created by Terraform | owned by the repository script, not by Terraform (one owner per object) |
 | Ruleset on the default branch | the 14 services and `deployments`, always active, no review required | all 14 service repositories; enforcement from `ruleset_enforcement` (default `active`), with a code-owner review |
@@ -606,8 +620,8 @@ few kilobytes (well under USD 0.01 a month, in the existing account); the GitHub
 secrets, team, rulesets, secret scanning, push protection and Dependabot are free on public
 repositories. Plan and apply are free and work while the cluster is stopped (they read only its
 ID). A deploy from the test organization needs the cluster running, which costs what it costs for
-prod: about USD 0.14 an hour per DS2_v2 node with at least two nodes (autoscaler 2 to 5), so at
-least about USD 0.28 an hour, plus disk, IP and load balancer (ADR-039, Sweden Central list
+prod: about USD 0.14 an hour per DS2_v2 node with one or two nodes (autoscaler 1 to 2), plus
+disk, IP and load balancer (ADR-039, Sweden Central list
 price; the cluster's own region is not checked). The test organization adds no cluster cost of
 its own, and only one of the two organizations deploys at a time.
 
@@ -637,9 +651,10 @@ Azure trusts it through the federated credential.
 TFLint with the azurerm ruleset, Checkov (Terraform and workflow policies), and kubeconform, which
 holds `cluster/` against the Kubernetes schemas. The job has
 read-only access to the repository and no cloud credentials. Actions are pinned to full commit
-SHAs and the providers to the versions in `envs/prod/.terraform.lock.hcl`. Checkov's one
-expected finding, `CKV_GIT_1` (the repository is public), is skipped inline on that repository
-with its reason; there are no global skips.
+SHAs and the providers to the versions in `envs/prod/.terraform.lock.hcl`. What Checkov finds and we
+want so is skipped inline, each with its reason: the public repositories in `github.tf`, and what a
+small cluster and a small function do without in `cluster.tf` and `functions.tf`. There are no global
+skips.
 
 There is no plan job yet. Plan-on-pull-request needs two things first: a separate, read-only
 plan identity (Reader on `rso-rg` and `rso-tfstate-rg`, the cluster user role, Storage Blob

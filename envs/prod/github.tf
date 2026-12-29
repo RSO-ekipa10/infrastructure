@@ -6,7 +6,7 @@
 # organization secrets below are identifiers, secrets only so the public deploy logs mask them
 # (README.md, "Secrets and identifiers").
 #
-# First plan: "17 to import, 75 to add, 15 to change, 0 to destroy" (README.md, "First apply").
+# The first plan said "17 to import, 75 to add, 15 to change, 0 to destroy" (README.md, "First apply").
 # The only "~" lines allowed in it are named above github_repository.managed.
 
 locals {
@@ -17,8 +17,19 @@ locals {
     "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web",
   ])
 
-  # Their tests against a real PostgreSQL and NATS are a workflow of their own; the others run them in "pipeline / test".
-  with_integration_check = toset(["markets", "trading", "market-data", "market-maker"])
+  # What a pull request has to pass besides the shared pipeline: tests against a real PostgreSQL and NATS where they are a
+  # workflow of their own, the rules of a chart, the gateway's routes in a real Traefik, and the gRPC contract of trading.
+  # The names are those that GitHub shows; a check that is renamed there and not here blocks every merge.
+  further_checks = {
+    markets       = ["integration"]
+    trading       = ["integration", "proto"]
+    market-data   = ["integration"]
+    market-maker  = ["integration"]
+    broker        = ["chart-rules / test"]
+    database      = ["chart-rules / test"]
+    gateway       = ["chart-rules / test", "chart-rules / e2e"]
+    observability = ["chart-rules / test"]
+  }
 
   # Repositories whose settings are managed here.
   managed_repositories = setunion(local.service_repositories, keys(local.deploy_repositories))
@@ -127,7 +138,7 @@ resource "github_team_repository" "devs" {
   for_each = toset([
     ".github", "markets", "trading", "market-data", "market-maker", "broker", "observability",
     "tenants", "payments", "audit", "payment-provider", "identity", "gateway", "database", "web", "audit-export",
-    "infrastructure", "deployments",
+    "infrastructure", "deployments", "documentation",
   ])
 
   team_id    = data.github_team.devs.id
@@ -329,7 +340,7 @@ resource "github_repository_ruleset" "default_branch" {
       }
 
       dynamic "required_check" {
-        for_each = contains(local.with_integration_check, each.key) ? ["integration"] : []
+        for_each = lookup(local.further_checks, each.key, [])
 
         content {
           context        = required_check.value
@@ -388,6 +399,28 @@ resource "github_repository_ruleset" "other_default_branch" {
         integration_id = 15368 # GitHub Actions, as above
       }
     }
+  }
+
+  depends_on = [github_team_repository.devs]
+}
+
+# The report has no check to wait for; what is on its main stays there.
+resource "github_repository_ruleset" "documentation" {
+  name        = "protect-default-branch"
+  repository  = "documentation"
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
   }
 
   depends_on = [github_team_repository.devs]
