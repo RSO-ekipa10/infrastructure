@@ -59,21 +59,27 @@ a Pod can go at any moment. `run.sh storm` does that to the running stack, for 4
 
 - payments, markets and trading run twice, as two Pods would, and every request goes to one of the copies.
 - Six people deposit, withdraw, buy and sell without a pause, in three markets at a time that open, close and pay. Two groups
-  of four want the three places of an invite, and one member's role goes up and down.
+  of four want the three places of an invite, and one member's role goes up and down. Every few seconds the provider declines
+  what it is asked to pay out, so that credits have to come back.
 - One request in four goes out twice at the same moment. Whoever gets no answer sends the same again, with the same key.
 - Every second or two one of the ten processes is killed, most of the time without a warning; the broker and the database are
   restarted once each.
 
-Then it waits until the background jobs have finished what was interrupted and every event has been read, and compares the
-databases with each other:
+The run writes down what people paid at the provider and what they were told. Then it waits until the background jobs have
+finished what was interrupted and every event has been read, and holds the databases against that and against the provider:
 
 | | What has to be true |
 |---|---|
-| Credits | Each paid deposit is credited once, each withdrawal debited once, each refused one refunded once; accounts and shares hold exactly what was paid in less what was paid out; the provider has paid every payout once |
-| Trades | The ledger has exactly the trades somebody was told of; its replay gives the balances; market-data has counted the same; nobody holds shares of a resolved market |
-| Events | The audit log has every event of the four publishers once, and its chain holds; no consumer has set one aside |
-| Members | Three of four got in, twice; Keycloak has the last role and everybody who has joined |
-| Requests | Every one got one answer in the end, and none a `500`; a service that is asked to stop does so within 20 s |
+| Credits | Each deposit somebody paid is credited once, to that person and in full; each withdrawal is debited once and each declined one refunded once; accounts and shares hold exactly what was paid in less what was paid out |
+| Provider | It has paid what payments counts as paid out, nothing that was refunded, and has made no payout that payments does not know |
+| Trades | The ledger has exactly the trades that people were told of, each for the right one; its replay gives the balances; market-data has counted the same; nobody holds shares of a resolved market |
+| Events | The audit log has every published event once, and one for each deposit, withdrawal, trade, market and member by the state they are in, whether or not one was published; its chain holds; no consumer has set one aside |
+| Members | Three of four got in, twice; Keycloak's tokens have everybody who has joined, and the last role |
+| Requests | Every one got one answer in the end, none a `500` and no refusal but the expected ones |
+| Services | None ended by itself or called for a person in its log; one that is asked to stop does so within 20 s |
+
+A storm in which little happens would pass all of this, so it also fails when a part of it broke off, when the broker or the
+database was not restarted, or when there were too few deposits, payouts, trades, refunds or resolved markets.
 
 What it does is random, so a failure may not come back in the next run; the logs of the services stay in `logs/`.
 
@@ -84,7 +90,7 @@ What it does is random, so a failure may not come back in the next run; the logs
 ./run.sh start                 # the services
 ./run.sh flows                 # all steps, as often as you like: each time with new people
 ./run.sh flows sharing         # one step, with the steps it needs before it
-./run.sh storm 60              # a minute of the storm
+./run.sh storm 60              # a minute of the storm; the steps can be run again after it
 ./run.sh down
 ```
 

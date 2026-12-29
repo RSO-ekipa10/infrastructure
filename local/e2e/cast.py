@@ -21,6 +21,8 @@ class Cast:
         self.organization = self.evas = self.market = None
         # Credits that came and went through the provider.
         self.paid_in = self.paid_out = 0
+        # Each deposit that somebody has paid: who, and how much.
+        self.paid = {}
 
     def do(self, person, service, method, path, **more):
         """A call of one of them in Ana's organization."""
@@ -53,11 +55,18 @@ class Cast:
         if not address.startswith(f"{PROVIDER}/checkout/"):
             raise RuntimeError(f"no payment page for the deposit: {ordered}")
         page = call("GET", address, headers={"accept": "text/html"})
-        pressed = call("POST", f"{address}/{button}", headers={"accept": "text/html"})
+        pressed = self.press(button, person, ordered.data)
         ended = self._ended(person, f"/v1/deposits/{ordered.data['id']}", "pending")
         if ended.get("status") == "succeeded":
             self.paid_in += amount
         return page, pressed, ended
+
+    def press(self, button, person, deposit):
+        """Presses a button on the provider's page for a deposit, and keeps the receipt."""
+        pressed = call("POST", f"{deposit['checkoutUrl']}/{button}", headers={"accept": "text/html"})
+        if button == "pay" and pressed.status == 303:
+            self.paid[deposit["id"]] = (person.id, deposit["amount"])
+        return pressed
 
     def withdraw(self, person, amount, key):
         """Asks for a withdrawal: the refusal, or the withdrawal once it has ended."""

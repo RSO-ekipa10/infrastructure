@@ -5,6 +5,7 @@ import signal
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import stack
 from report import wait_until
@@ -45,6 +46,12 @@ class Copy:
             )
         self._pid.write_text(str(self._process.pid))
 
+    def gone(self):
+        """Whether it has ended by itself."""
+        if self._process is None:
+            return not Path(f"/proc/{self._pid.read_text().strip()}").exists()
+        return self._process.poll() is not None
+
     def end(self, how):
         """Sends the signal and waits; False when the process does not go within its time."""
         if self._process is None:  # run.sh has started it
@@ -73,7 +80,7 @@ class Chaos:
 
     def __init__(self):
         self.copies = [Copy(service) for service in stack.SERVICES] + [Copy(service, second=True) for service in TWICE]
-        self.killed, self.slow = [], []
+        self.killed, self.slow, self.crashed, self.broken = [], [], [], []
         self._over = threading.Event()
         self._thread = None
 
@@ -104,8 +111,16 @@ class Chaos:
         self._over.set()
         if self._thread:
             self._thread.join()
+            self._thread = None
+            self.crashed += [copy.name for copy in self.copies if copy.gone()]
 
     def _run(self, seconds):
+        try:
+            self._kill(seconds)
+        except Exception as error:
+            self.broken.append(f"killing: {type(error).__name__}: {error}")
+
+    def _kill(self, seconds):
         began = time.monotonic()
         restarts = {"nats": began + seconds * 0.4, "postgres": began + seconds * 0.7}
         while not self._over.wait(random.uniform(0.8, 2.2)):
@@ -118,7 +133,9 @@ class Chaos:
             copy = random.choice(self.copies)
             # Most of the time without a warning, as when a machine goes; else as when Kubernetes replaces a Pod.
             how = random.choice((signal.SIGKILL, signal.SIGKILL, signal.SIGTERM))
-            if not copy.end(how):
+            if copy.gone():
+                self.crashed.append(copy.name)
+            elif not copy.end(how):
                 self.slow.append(copy.name)
             self.killed.append(copy.name)
             time.sleep(random.uniform(0, 1))
